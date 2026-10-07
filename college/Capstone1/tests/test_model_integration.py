@@ -20,6 +20,7 @@ a runtime presence guard and are skipped (never failed) when missing, matching
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
@@ -31,6 +32,7 @@ from fastapi.testclient import TestClient
 
 from apps.api.container import _norm_path
 from apps.api.main import create_app
+from apps.api.model_catalog import MODEL_SPECS, ModelSpec
 from apps.api.settings import Settings
 from ml.inference.engine import SegmentationEngine
 
@@ -95,6 +97,34 @@ def test_engine_loads_hybrid_checkpoint_on_cpu() -> None:
     assert engine.metadata.arch == "HybridSegmentation"
     assert engine.metadata.base == 0
     assert engine.metadata.epoch == 49
+
+
+# --------------------------------------------------------------------------- #
+# Checkpoint provenance: the stored file must belong to its catalogue entry
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize("spec", MODEL_SPECS, ids=[spec.model_id for spec in MODEL_SPECS])
+def test_checkpoint_provenance_matches_catalogue_entry(spec: ModelSpec) -> None:
+    if not spec.checkpoint.is_file():
+        pytest.skip(f"checkpoint absent: {spec.model_id}")
+
+    checkpoint = torch.load(spec.checkpoint, map_location="cpu", weights_only=False)
+    config = checkpoint.get("config")
+    assert isinstance(config, dict), f"{spec.model_id}: checkpoint has no config block"
+
+    assert config.get("experiment_label") == spec.model_id
+    assert config.get("epochs") == spec.configured_epochs
+    assert config.get("seed") == spec.seed
+    assert checkpoint.get("model_arch") == spec.architecture
+
+    if not spec.run_record.is_file():
+        pytest.skip(f"run record absent: {spec.model_id}")
+    record = json.loads(spec.run_record.read_text(encoding="utf-8"))
+    assert checkpoint.get("epoch") == record["best_epoch"]
+    assert checkpoint.get("best_val_fg_miou") == pytest.approx(
+        record["best_val_foreground_miou"], rel=0.0, abs=1e-12
+    )
 
 
 # --------------------------------------------------------------------------- #

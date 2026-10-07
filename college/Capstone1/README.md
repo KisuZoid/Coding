@@ -112,9 +112,8 @@ apps/web/          Next.js photo-first demo and model selector
 ml/models/         ResNet34UNet, HybridSegmentation, legacy Cardd models
 ml/training/       Reproducible training entrypoint and shared pipeline
 ml/inference/      Architecture-aware production inference
-ml/experiments/    Git-ignored checkpoints, run records, registry
-archive/           Superseded docs, code, and experiment provenance
-docs/decisions/    ADRs 0001–0013
+ml/experiments/    Tracked run records and registry; checkpoints ignored
+docs/decisions/    ADRs 0001–0015
 docs/research/     Literature review and research alignment documents
 tests/             API, engine, model-catalogue, and integration tests
 public/            Cinematic frame sequences; scene 4 OCR-audited to 84 live frames
@@ -160,10 +159,12 @@ still to be rerun after the documentation and deliverable reconciliation.
 
 - Active experiment directories keep `best_checkpoint.pt` and
   `run_record.json` only.
-- `ml/experiments/` and `archive/experiments/` are git-ignored local storage;
-  their registry/run-record IDs are documented rather than weights being
-  committed.
-- Superseded pilot material is archived with provenance.
+- The five `run_record.json` files and `ml/experiments/registry.json` are
+  tracked in Git; checkpoints, weights, and other files under
+  `ml/experiments/` are git-ignored, as are `storage/` and datasets.
+- Superseded pilot material keeps its provenance in
+  `ml/experiments/registry.json`. The old `archive/` tree was removed in
+  commit `c606e12` and is recoverable from Git history only (ADR 0015).
 - Never commit `*.pt`, `*.pth`, `storage/`, datasets, or `.env`.
 - Removing or restoring any cost-like output requires a new ADR.
 
@@ -175,7 +176,7 @@ still to be rerun after the documentation and deliverable reconciliation.
   history cannot be recovered from the current artifacts.
 - RQ2 confidence-honesty operational definition and research summary remain
   pending.
-- The live cinematic scene uses 84 OCR-audited frames; 156 legacy frames containing obsolete repair/cost copy are archived, not served. Direct visual interpretation of the images was unavailable in the current tool environment.
+- The live cinematic scene uses 84 OCR-audited frames; the 156 legacy frames containing obsolete repair/cost copy were removed from the repository and are not served. Direct visual interpretation of the images was unavailable in the current tool environment.
 - Single-photo inference does not establish hidden damage, physical scale,
   repair action, or cost.
 

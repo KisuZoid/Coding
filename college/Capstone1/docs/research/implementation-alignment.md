@@ -83,12 +83,15 @@ a completed 100-epoch result.
 - Inference: `ml/inference/engine.py` and `ml/inference/features.py`.
 - Runtime catalogue: `apps/api/model_catalog.py`,
   `apps/api/container.py`, and `apps/api/routers/models.py`.
-- Records: ignored `ml/experiments/*/run_record.json` and
-  `ml/experiments/registry.json`.
+- Records: tracked `ml/experiments/*/run_record.json` and
+  `ml/experiments/registry.json`; checkpoints under the same tree and
+  `storage/` remain git-ignored.
 - Decision records: `docs/decisions/0010-cardd-hybrid-model.md`,
   `docs/decisions/0011-photo-first-scope.md`,
-  `docs/decisions/0012-five-model-runtime-catalog.md`, and
-  `docs/decisions/0013-dice-focal-catalogue.md`.
+  `docs/decisions/0012-five-model-runtime-catalog.md`,
+  `docs/decisions/0013-dice-focal-catalogue.md`,
+  `docs/decisions/0014-restore-transposed-hybrid-checkpoints.md`, and
+  `docs/decisions/0015-archive-provenance-pointers.md`.
 
 ## 5. Gaps and claim limits
 

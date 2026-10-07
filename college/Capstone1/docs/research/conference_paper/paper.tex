@@ -1,0 +1,550 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% AutoInspect-X capstone conference paper (6 pages).
+% Every measured number in this file is traceable to
+% ml/experiments/<id>/run_record.json (or, for final60_hybrid_seed1337,
+% the val block of its best_checkpoint.pt, whose best epoch is not present
+% in epochs_detail after a mid-run resume).
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{A Bottleneck CNN--Transformer Hybrid for Vehicle Exterior Damage
+Segmentation: A Controlled Two-Seed Study on CarDD\\
+{\footnotesize AutoInspect-X Capstone Research Paper}}
+
+\author{\IEEEauthorblockN{Capstone Group 160}
+\IEEEauthorblockA{\textit{School of Computing Science Engineering and Artificial Intelligence} \\
+\textit{VIT Bhopal University} \\
+Sehore, India\\
+}
+}
+
+\maketitle
+
+\begin{abstract}
+Pixel-level segmentation of vehicle exterior damage is the formulation that
+insurance and used-vehicle inspection actually need, and public mask-annotated
+datasets now make it reproducible. We ask a narrow, answerable question: does a
+lightweight CNN--Transformer hybrid improve damage segmentation --- including
+small, subtle damage --- over a conventional CNN while staying computationally
+practical? We build a controlled comparison on CarDD in which an
+ImageNet-pretrained ResNet34 U-Net baseline and the proposed hybrid share the
+encoder, the decoder, the data, the loss, the schedule, and the seeds; the only
+difference is a four-block, four-head Transformer at the $16\times16$ bottleneck
+with additive fusion. Over two recorded seeds and a 60-epoch target schedule,
+the hybrid attains a higher best validation foreground mIoU in both seeds
+(0.6702 and 0.6732 vs.\ 0.6677 and 0.6681; two-seed mean
+$0.6717{\pm}0.0021$ vs.\ $0.6679{\pm}0.0003$, $+0.0038$ absolute), for $+13.7\%$
+parameters (27.9M vs.\ 24.6M) and peak memory of at most 2.24~GB on a 4~GB GPU.
+Pixel accuracy moves slightly the other way, per-class gains are mixed, and the
+small-damage slice metric required by our protocol has not yet been extracted.
+With two seeds, validation-only evaluation, and no significance test, we report
+a small, consistent, but not statistically established difference rather than a
+superiority claim.
+\end{abstract}
+
+\begin{IEEEkeywords}
+vehicle damage, semantic segmentation, CNN, vision transformer,
+CNN--Transformer hybrid, encoder--decoder, mean IoU, CarDD, reproducibility.
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+% =====================================================================
+\IEEEPARstart{T}{he} practical question behind automated vehicle inspection is
+not ``is there damage'' but \emph{where is the damage, how extensive is it, and
+how confident can we honestly be?} The most recent systematic review of the
+field screened 55 selected papers and reports that damage \textbf{detection} and
+damage \textbf{classification} are mature and largely saturated, while pixel
+level damage \textbf{segmentation} remains the active front
+\cite{hasan2025}. Segmentation is also the formulation that maps cleanly onto
+what an uncontrolled photograph can support: a predicted mask and a normalized
+area ratio, never a physical area, a repair action, or a repair cost.
+
+Public, licence-clear, mask-annotated datasets now exist --- CarDD
+\cite{cardd2023}, VehiDE \cite{vehide2023} and the synthetic CrashCar101
+\cite{crashcar101} --- so a segmentation study no longer depends on private
+data. What is still scarce is a \emph{controlled} architectural comparison:
+applied damage work mostly reports detectors under heterogeneous splits and
+pre-processing \cite{hasan2025}, and cross-paper numbers are not comparable
+benchmarks because dataset versions, split policies, and evaluation code
+differ. A reviewer therefore cannot tell whether an architecture change, or an
+evaluation change, produced a reported gain.
+
+This paper asks one primary research question:
+\textbf{can a lightweight CNN--Transformer architecture improve vehicle damage
+segmentation --- especially small, subtle damage --- compared with a
+conventional CNN, while remaining computationally practical?}
+The question decomposes into three measurable parts: (i) aggregate foreground
+segmentation quality, (ii) performance on the small-damage slice, and (iii)
+the computational cost of the added capacity.
+
+We answer (i) and (iii) with recorded measurements and state plainly that (ii)
+is not yet answered. Our contributions are:
+\begin{enumerate}
+\item \textbf{A single-difference architecture comparison.} We implement a
+ResNet34 U-Net baseline and a hybrid that differ only by a bottleneck
+Transformer and its additive fusion, so the encoder, decoder, deep supervision,
+loss, schedule, seeds, and evaluation code are literally shared.
+\item \textbf{A locked, recorded experimental contract.} Two seeds (42, 1337),
+a 60-epoch target schedule, best-checkpoint selection on the official CarDD
+validation split, and a per-run record of configuration, metrics, and resource
+usage that makes the numbers in this paper re-derivable.
+\item \textbf{An honestly bounded result.} The hybrid is higher on foreground
+mIoU and mean Dice in both seeds but slightly lower on pixel accuracy, at
+$+13.7\%$ parameters and under 2.3~GB peak memory. We report the effect size
+against the between-seed spread, report the per-class pattern (including the
+class where the hybrid is worse), and make no significance or superiority
+claim from $n{=}2$.
+\end{enumerate}
+
+Section~\ref{sec:related} positions the work against damage datasets and
+segmentation architectures. Section~\ref{sec:method} states the task, models,
+and training contract. Section~\ref{sec:results} reports the controlled
+results, Section~\ref{sec:discussion} interprets them against the research
+question, and Section~\ref{sec:limits} states what the evidence does not
+support.
+
+% =====================================================================
+\section{Related Work}
+\label{sec:related}
+% =====================================================================
+\textbf{Damage datasets.} CarDD \cite{cardd2023} is the first public
+large-scale dataset for car damage detection and segmentation: 4,000
+high-resolution images with over 9,000 annotated instances across six classes
+(dent, scratch, crack, glass shatter, lamp broken, tire flat), supporting
+detection, instance segmentation, and salient-object detection. VehiDE
+\cite{vehide2023} adds a large insurance-oriented damage resource, and
+CrashCar101 \cite{crashcar101} supplies procedurally generated crash data that
+complements but cannot validate a real-world model. We use CarDD only, with its
+official splits, because it is the verified, mask-annotated dataset already
+audited by this project.
+
+\textbf{Convolutional segmentation.} Encoder--decoder designs built on
+fully convolutional networks \cite{fcn2015} and residual backbones
+\cite{resnet2016}, above all U-Net \cite{unet2015}, remain the workhorse for
+small-data, fine-structure segmentation and are the ancestor of most damage
+segmentation baselines. Skip connections are the mechanism that recovers thin,
+spread-out structure, which is why they are retained here.
+
+\textbf{Transformers and hybrids.} Vision transformers \cite{vit2021} and
+sequence-to-sequence segmentation \cite{setr2021} established that global
+context can replace or complement convolutions; SegFormer \cite{segformer2021}
+and Swin \cite{swin2021} show how to obtain it efficiently. The hybrid lineage
+most relevant to us is TransUNet \cite{transunet2021}, which places attention
+in a convolutional encoder--decoder rather than replacing it. The motivation is
+familiar: a dent on a door panel and a displaced trim piece are spatially
+distant yet causally related, and purely local operators pay for that with
+receptive-field depth.
+
+\textbf{The gap.} Attention at full image resolution is quadratic in tokens:
+at $512\times512$ that is 262,144 tokens, so a single full-resolution attention
+layer is out of reach on a 4~GB GPU, while pure detection pipelines
+do not answer the ``where and how extensive'' question. Efficient encoder
+families such as MobileNetV2 \cite{mobilenetv2} buy parameters back by removing
+capacity, which changes two things at once; confining the added cost to a
+single bottleneck keeps the encoder and decoder as controls. A further
+practical constraint is sensing: multi-view and 3-D reconstruction routes
+exist, but a single uncontrolled photograph is the fixed input of this study
+and those routes are out of scope by decision. The defensible, data-real
+opening is therefore a reproducible comparison of a GPU-bounded hybrid against
+a conventional CNN on one audited dataset, reported with the honesty
+constraints that damage work often lacks.
+
+% =====================================================================
+\section{Method and Experimental Protocol}
+\label{sec:method}
+% =====================================================================
+\subsection{Task, data, and metrics}
+\label{sec:task}
+We treat damage segmentation as a seven-class per-pixel task: background plus
+the six CarDD damage classes. CarDD instance masks (polygon annotations,
+treated as real ground truth for dataset evaluation) are rasterized and
+collapsed to a single semantic label per pixel at $512\times512$ RGB, with
+inputs scaled to $[0,1]$. The official splits are preserved exactly:
+2,816 training images (6,211 instances), 810 validation images (1,744
+instances), and a 374-image test split (785 instances) that is not touched in
+this paper. The training split is strongly imbalanced: scratch 2,560 and dent
+1,806 instances against 651 crack, 494 lamp broken, 475 glass shatter, and 225
+tire flat, with a crack median instance area of 1,573 pixels against 35,471 for
+dent.
+
+Following the standard segmentation protocol \cite{voc2010}, with ground-truth
+set $G_c$ and predicted set $P_c$ for class $c$,
+\begin{equation}
+\mathrm{IoU}_c=\frac{|G_c\cap P_c|}{|G_c\cup P_c|},\qquad
+\mathrm{mIoU}=\frac{1}{C}\sum_{c=1}^{C}\mathrm{IoU}_c ,
+\label{eq:iou}
+\end{equation}
+\begin{equation}
+\mathrm{Dice}_c=\frac{2\,|G_c\cap P_c|}{|G_c|+|P_c|} .
+\label{eq:dice}
+\end{equation}
+Because background dominates damage photographs, all reported means are
+\emph{foreground-only} (background excluded), absent classes score zero, and
+pixel accuracy is reported as a secondary, background-sensitive quantity.
+
+The protocol also defines a \textbf{small-damage slice}: an instance counts as
+small when its $512\times512$ mask area is below the 25th percentile of the
+training-split instance areas, measured at 3,013.5 pixels (about $1.15\%$ of the
+image, $n{=}6{,}211$). This threshold sits below the dent and scratch medians
+and above the crack median, so the slice captures the small tail --- small
+scratches, small dents, and most cracks --- rather than labelling whole classes
+as small. \emph{The current run records contain no slice field, so no
+small-damage result is reported here} (Section~\ref{sec:limits}).
+
+\subsection{Architectures}
+\label{sec:arch}
+Fig.~\ref{fig:arch} shows the proposed hybrid. Both arms use the same
+ImageNet-pretrained ResNet34 encoder, which exposes the feature hierarchy
+$s_0$ (64@$256^2$), $c_2$ (64@$128^2$), $c_3$ (128@$64^2$), $c_4$
+(256@$32^2$), and $c_5$ (512@$16^2$), and the same U-Net-style decoder with
+bilinear upsampling, concatenation of the encoder skips, and deep-supervision
+heads on the main output ($512^2$) and on the $128^2$ and $64^2$ decoder
+features.
+
+The two arms differ only at the $16\times16$ bottleneck. The baseline projects
+$c_5$ with a $1\times1$ convolution; the hybrid adds a Transformer over the
+$16\times16=256$ token grid and fuses the two paths by element-wise addition:
+\begin{equation}
+\mathbf{f} = \mathrm{proj}(c_5) + \mathrm{Transformer}(c_5),
+\label{eq:fusion}
+\end{equation}
+where the Transformer uses 4 blocks, 4 heads, model dimension 256, FFN 1024,
+GELU, pre-LayerNorm, dropout 0.10, and a learned 2-D positional embedding. The
+baseline is exactly (\ref{eq:fusion}) with the Transformer term removed, so
+any difference in the results is attributable to that term. The parameter
+counts are 24,577,757 (baseline) and 27,933,661 (hybrid).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_architecture.pdf}
+\caption{Proposed hybrid architecture. The ResNet34 encoder (left) and
+U-Net-style decoder (right) are shared with the baseline; the only difference
+is the bottleneck Transformer and the additive fusion $\oplus$ --- the baseline
+passes only the $1\times1$ projection of $c_5$. Deep-supervision heads at
+$512^2$, $128^2$, and $64^2$ (weights 0.75/0.15/0.10) are used by both arms.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Training and evaluation contract}
+\label{sec:protocol}
+Both arms use the identical objective: $0.5\,\mathcal{L}_{\mathrm{Dice}} +
+0.5\,\mathcal{L}_{\mathrm{Focal}}$ per output scale
+\cite{lin2017focal}, with $\gamma=2$, soft-Dice smoothing $10^{-6}$,
+inverse-square-root foreground class weights with background weight 0.1, and
+the deep-supervision sum weighted 0.75/0.15/0.10. Optimization is AdamW
+\cite{adam2015} with two learning-rate groups (encoder $10^{-4}$, head
+$3\times10^{-4}$), weight decay $10^{-4}$, five warm-up epochs followed by
+cosine decay to $10^{-6}$, mixed precision, and exponential moving average
+(decay 0.999) whose weights are used for validation and checkpointing. Batch
+size is 4 (704 iterations per epoch), encoder batch normalization is frozen,
+and training examples are drawn with a class-aware weighted sampler.
+Augmentation is horizontal flip ($p{=}0.5$), affine rotation $\pm8^{\circ}$ and
+scale $0.9$--$1.2$ applied jointly to image and mask, and image-only contrast
+$\pm5\%$ with brightness $\pm2.5\%$.
+
+The contract fixes the remaining variables: seeds $\{42,1337\}$, a 60-epoch
+target schedule, early stopping with patience 10 on validation foreground
+mIoU, and checkpoint selection on the same quantity. Evaluation is run on the
+complete 810-image validation split (212,336,640 pixels) with no test-set
+access. We distinguish two kinds of record. The \textbf{controlled} set is the
+four runs above. The \textbf{exploratory} record,
+\texttt{final100\_hybrid\_seed42}, is a continuation of the seed-42 hybrid with
+a 100-epoch target and patience 100, whose run record is marked
+\texttt{completed: false} and
+{\footnotesize\texttt{PARTIAL\_RECONSTRUCTED\_FROM\_CHECKPOINTS}}; it is
+reported separately and is never used as a matched arm.
+
+\textbf{Record bookkeeping.} Every run directory stores its full configuration,
+per-epoch validation metrics, peak memory, early-stopping outcome, parameter
+count, and the code revision, and all four controlled runs were produced from
+the same revision (commit 591d7d2). The experiment registry labels the four runs as controlled
+and the continuation as exploratory, which is the status this paper
+respects: only the four controlled runs enter the comparison, and every number
+reported for them can be re-derived from the corresponding record without
+re-running training.
+
+% =====================================================================
+\section{Results}
+\label{sec:results}
+% =====================================================================
+\begin{table}[!t]
+\caption{Controlled results. Foreground metrics (background excluded) are
+evaluated at each run's best validation epoch; mean$\pm$SD rows are two-seed
+statistics (sample SD), the sub-rows give seed 42 / seed 1337, and $\Delta$
+columns are computed from unrounded values.}
+\label{tab:controlled}
+\centering
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.12}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Quantity & CNN & Hybrid & $\Delta$ (H$-$C)\\
+\midrule
+fg mIoU & 0.6679$\pm$0.0003 & 0.6717$\pm$0.0021 & $+0.0038$\\
+\quad seed 42 / 1337 & 0.6677 / 0.6681 & 0.6702 / 0.6732 & +0.0025 / +0.0051\\
+fg Dice & 0.7845$\pm$0.0007 & 0.7865$\pm$0.0024 & $+0.0019$\\
+\quad seed 42 / 1337 & 0.7841 / 0.7850 & 0.7848 / 0.7881 & +0.0007 / +0.0031\\
+pixel accuracy & 0.9242$\pm$0.0009 & 0.9234$\pm$0.0016 & $-0.0008$\\
+\midrule
+best epoch & 44 / 50 & 49 / 47 & ---\\
+parameters (M) & 24.58 & 27.93 & $+3.36$\\
+peak VRAM (MB) & 1883 / 1883 & 2015 / 2241 & +7.0\% / +19.0\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:controlled} gives the controlled results. Two observations hold
+for the aggregate foreground metrics. First, the hybrid records a higher best
+validation foreground mIoU in \emph{both} seeds ($+0.0025$ at seed 42,
+$+0.0051$ at seed 1337), and the two arms' best values do not overlap
+(baseline range 0.6677--0.6681, hybrid range 0.6702--0.6732). Second, the
+hybrid's spread across seeds is roughly six times larger ($0.0021$ vs.\
+$0.0003$ for mIoU), so the gain is of the same order as the hybrid's own
+run-to-run variation. Mean Dice follows the same direction
+($+0.0019$), while pixel accuracy moves slightly the other way ($-0.0008$) ---
+consistent with a foreground/background trade-off rather than a uniform
+improvement. With $n{=}2$ no significance test is meaningful, and we do not
+report one.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_convergence.pdf}
+\caption{Validation foreground mIoU per epoch for the four controlled runs.
+Stars mark each run's best epoch. Hybrid seed 1337 was resumed from a periodic
+checkpoint, so only epochs 55--57 of its history survive in the run record
+(markers); its best epoch (47) comes from the recorded best-checkpoint
+metadata. The exploratory continuation is not shown (partial record).}
+\label{fig:conv}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_summary.pdf}
+\caption{Best validation foreground mIoU and mean Dice for the controlled arms:
+bars are two-seed means, whiskers are sample standard deviations ($n{=}2$), and
+open circles are the individual seeds. With two seeds these are descriptive
+statistics, not a basis for significance claims.}
+\label{fig:bars}
+\end{figure}
+
+Fig.~\ref{fig:conv} shows that the arms behave alike over training: both rise
+steeply, then plateau in the 0.66--0.67 band, with the hybrid curve sitting
+marginally above the baseline curve in the plateau. Early stopping fired for
+three of the four runs (baseline seed 42 at epoch 54, hybrid seed 42 at 59,
+hybrid seed 1337 at 57); baseline seed 1337 consumed the full 60-epoch budget
+without improving. Fig.~\ref{fig:bars} summarizes the same measurements as
+means with dispersion.
+
+\begin{table}[!t]
+\caption{Per-class IoU at each run's best validation epoch, two-seed mean
+$\pm$ sample standard deviation. $\Delta$ is hybrid minus baseline.}
+\label{tab:perclass}
+\centering
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.12}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Class & CNN & Hybrid & $\Delta$\\
+\midrule
+Dent        & 0.5196$\pm$0.0096 & 0.5262$\pm$0.0002 & $+0.0066$\\
+Scratch     & 0.5743$\pm$0.0063 & 0.5761$\pm$0.0052 & $+0.0018$\\
+Crack       & 0.3927$\pm$0.0014 & 0.3797$\pm$0.0188 & $-0.0131$\\
+Glass shatter & 0.9467$\pm$0.0022 & 0.9463$\pm$0.0006 & $-0.0005$\\
+Lamp broken & 0.7090$\pm$0.0194 & 0.7311$\pm$0.0101 & $+0.0221$\\
+Tire flat   & 0.8650$\pm$0.0062 & 0.8707$\pm$0.0084 & $+0.0057$\\
+\midrule
+Background  & 0.9109$\pm$0.0010 & 0.9093$\pm$0.0021 & $-0.0016$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:perclass} decomposes the aggregate gain. The hybrid is higher on
+dent, scratch, lamp broken, and tire flat, essentially unchanged on glass
+shatter, and lower on crack. The largest positive difference (lamp broken,
+$+0.0221$) and the only clear negative one (crack, $-0.0131$) are also the two
+classes whose two-seed spread is largest for at least one arm. Crack is the
+class most exposed by the small-damage slice definition --- its median
+instance area (1,573 pixels) lies well below the 3,013.5-pixel threshold ---
+so the class-level view available here does \emph{not} suggest an advantage for
+the hybrid on small damage; it suggests the opposite for the most
+small-instance-dominated class. Class means are not a substitute for the slice
+metric, which remains the required measure.
+
+\textbf{Computational cost.} The hybrid adds 3,355,904 parameters
+($+13.7\%$). Recorded peak memory is 1,883.3~MB for both baseline runs against
+2,014.5~MB and 2,241.1~MB for the two hybrid runs ($+7.0\%$ and $+19.0\%$),
+i.e.\ at most 2.24~GB, comfortably inside the 4~GB training budget. Mean
+per-epoch wall time was 184.1~s (baseline seed 42) and 173.9~s (baseline seed
+1337) against 188.4~s (hybrid seed 42), a 2--8\% increase; end-to-end recorded
+time was 2.81--2.90~h for the baselines and 3.14~h for the 60-epoch hybrid run.
+
+\textbf{Exploratory continuation.} \texttt{final100\_hybrid\_seed42}, resumed
+from the seed-42 hybrid checkpoint with a 100-epoch target and patience 100,
+records a best validation foreground mIoU of 0.6715 at epoch 58 (mean Dice
+0.7862, pixel accuracy 0.9251). Its record is partial: only the best-epoch
+entry survives, periodic checkpoint metadata spans epochs 54--84, the complete
+history and termination reason are unavailable, and no peak-memory value was
+written. We therefore report it as an exploratory observation, not as a
+completed 100-epoch run and not as a matched arm.
+
+\textbf{Record cross-check.} The foreground metrics and best epochs in
+Table~\ref{tab:controlled} and the per-class values in
+Table~\ref{tab:perclass} are read from the validation block of each run's
+recorded best epoch. For three of the four controlled runs that epoch also
+appears in the per-epoch history; for hybrid seed 1337 the recorded history
+starts at epoch 55 because the run was resumed from a periodic checkpoint, so
+its best-epoch values (epoch 47) are taken from that run's stored best
+checkpoint, which is why Fig.~\ref{fig:conv} shows the arm as markers only.
+No test-split number appears anywhere in this paper: the test split is
+reserved for a single evaluation after model selection, which has not been
+performed.
+
+% =====================================================================
+\section{Discussion}
+\label{sec:discussion}
+% =====================================================================
+\textbf{Answering the research question.} On the aggregate quality part of the
+question, the controlled evidence is consistent but small: the hybrid is ahead
+in both seeds by $+0.0038$ mIoU ($+0.57\%$ relative) and $+0.0019$ Dice, with
+the sign of the difference repeated across seeds but the magnitude comparable
+to the hybrid's own between-seed spread. ``Consistently higher'' is a fair
+description of these four runs; ``better'' in the statistical sense is not,
+because two seeds cannot separate architecture effect from seed noise.
+
+On the computational part, the answer is clearly yes: attention confined to the
+$16\times16$ bottleneck costs $+13.7\%$ parameters, at most $+19\%$ peak
+memory, and 2--8\% longer epochs, and the largest arm stays below 2.3~GB on a
+4~GB GPU. The contrast with full-resolution attention is arithmetic rather
+than empirical: one head's attention matrix at $512\times512$ would already hold
+$262{,}144^{2}\approx 6.9\times10^{10}$ entries.
+
+On the small-damage part, the question stays open, and the little class-level
+evidence available points the wrong way for the hybrid: crack --- the class
+dominated by sub-threshold instances --- is the one class that degrades. We
+regard this as the most interesting negative signal in the study rather than as
+a conclusion, because it rests on two runs of one rare class (651 training
+instances, 0.15\% of training pixels).
+
+\textbf{Why the aggregate gain is small.} Three explanations are consistent
+with the records, and we cannot choose among them with the current evidence.
+The bottleneck may already have been close to sufficient for this dataset:
+six-class damage segmentation at $512\times512$ rewards local shape recovery
+more than long-range context, and the decoder skips carry most of that signal.
+Alternatively, the hybrid's extra capacity may need more than 60 epochs or
+more seeds to stabilize --- its two-seed spread is six times the baseline's,
+and its best epoch (49, 47) is later than the baseline's in one seed but not
+the other. Finally, the aggregate mean hides the per-class trade-off in
+Table~\ref{tab:perclass}: the hybrid appears to trade a little crack
+performance for lamp, dent, and tire performance.
+
+\textbf{Practical reading.} For a photo-first inspection system, a sub-one-point
+mIoU difference is unlikely to change a downstream decision on its own. What
+the comparison does establish is that global context can be added to this
+family of models at a bounded, measured cost, with no collapse in any class and
+no change to the honesty contract: the output remains a predicted mask plus
+confidence, never a verified physical extent.
+
+\textbf{The other two research questions.} The project contract carries two
+further questions beside segmentation quality. Confidence honesty asks whether
+the engine's mean-confidence and low-confidence flag actually separate
+masks that agree with ground truth from masks that do not; its operational
+measure is still to be defined and locked in the experiment configuration, so
+we claim nothing about it here, although every prediction the system serves is
+already tagged with a confidence value. Representation honesty asks whether the
+system can describe its evidence --- per-class area ratios relative to the image
+denominator, and mask overlays --- without asserting physical area, hidden
+damage, repair action, or cost; that constraint is structural rather than
+measured, which is why every quantity in this paper is either a dataset
+measurement, a model prediction, or an explicitly stated arithmetic combination
+of the two. Whether the hybrid's extra capacity changes the confidence/error
+trade-off stays open as a hypothesis, not a result.
+
+% =====================================================================
+\section{Limitations and Integrity Constraints}
+\label{sec:limits}
+% =====================================================================
+\textbf{Sample size.} Two seeds per arm is the entire controlled evidence
+base. It supports descriptions of direction and magnitude, not significance,
+superiority, or a completed multi-seed conclusion; no such claim is made.
+
+\textbf{Validation only.} All numbers are validation measurements on the
+810-image split used for checkpoint selection. The 374-image test split has not
+been evaluated, so these values are not test results.
+
+\textbf{The small-damage slice is unreported.} The slice is defined
+(Section~\ref{sec:task}) but no current run record contains it, so the
+small-damage half of the research question is unanswered; class-level
+proxies in Table~\ref{tab:perclass} are not a substitute.
+
+\textbf{Incomplete records.} Hybrid seed 1337 was resumed mid-run: epochs
+0--54, its total wall time, and its original termination behaviour are not in
+the record, so we report its best epoch from checkpoint metadata and exclude it
+from timing statistics. The exploratory continuation is marked
+\texttt{completed: false} with record status
+{\footnotesize\texttt{PARTIAL\_RECONSTRUCTED\_FROM\_CHECKPOINTS}}.
+
+\textbf{Capture and domain.} Uncontrolled photographs bring glare, blur,
+darkness, and low contrast, all of which can degrade masks; the system has a
+quality-gate path for this, but its behaviour is not part of these
+measurements. Evidence also comes from a single view of each vehicle:
+multi-view and 3-D reconstruction are out of scope by decision, and synthetic
+crash imagery, however useful for augmentation, would not count as real-world
+validation evidence.
+
+\textbf{Scope and provenance.} Evidence comes from one audited dataset, one
+input resolution, and one training contract; CarDD masks are polygon
+annotations used as dataset ground truth, and every model output in this paper
+is a MODEL PREDICTION, not verified damage extent. Physical area, hidden
+damage, repair action, and repair cost are out of scope by decision and are not
+estimated anywhere here. The GPU model was not recorded by the harness (only
+the 4~GB class), so timing figures are indicative of one environment. Finally,
+cross-paper numbers are not treated as comparable benchmarks.
+
+% =====================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% =====================================================================
+We built the narrowest honest version of the CNN--Transformer question for
+vehicle damage segmentation: two arms that differ only at the bottleneck, one
+dataset, one locked contract, and two recorded seeds. The hybrid is higher on
+foreground mIoU and mean Dice in both seeds ($0.6717{\pm}0.0021$ vs.\
+$0.6679{\pm}0.0003$) at a measured cost of $+13.7\%$ parameters and at most
+2.24~GB peak memory; pixel accuracy moves slightly against it, and the
+per-class pattern is mixed, with crack --- the most small-instance-dominated
+class --- worse rather than better. That combination answers the practical
+half of the research question and leaves the small-damage half open.
+
+The next steps are therefore protocol, not architecture: lock and extract the
+small-damage slice metric, add seeds until the between-seed spread of the
+hybrid stabilizes, evaluate the test split exactly once after selection, and
+record the hardware model so that timing numbers become comparable. Until then
+the honest summary is that bottleneck attention is affordable, mildly and
+repeatably positive on aggregate foreground overlap, and unproven on the small
+damage that matters most for trust.
+
+\section*{Acknowledgment}
+This paper was prepared as part of the AutoInspect-X capstone. The companion
+research report and decision records in the project repository hold the full
+evidence trail, dataset audits, and protocol definitions referenced here;
+Figs.~\ref{fig:conv} and \ref{fig:bars} are produced from the run records by a
+committed script rather than transcribed by hand.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

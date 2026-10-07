@@ -228,7 +228,8 @@ checkpoints and periodic metadata; it has `completed: false`.
 - Consent is optional and does not convert predictions into ground truth.
 - Repair cost/action, hidden damage, and physical area are not product outputs.
 - Active experiment directories retain only the best checkpoint and run record.
-- Pilot and legacy artifacts belong under `archive/experiments/`.
+- Pilot and legacy artifact provenance lives in `ml/experiments/registry.json`;
+  the `archive/experiments/` path is not present in this checkout (ADR 0015).
 - Never commit `.env`, datasets, `*.pt`, `*.pth`, `storage/`, or
   `ml/experiments/`.
 

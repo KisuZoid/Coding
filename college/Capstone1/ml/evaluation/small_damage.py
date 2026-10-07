@@ -1,7 +1,6 @@
 """Small-damage evaluation slice (Phase 7).
 
-Criterion (dataset-derived, documented in
-`docs/research/segmentation-experiment-config.md` §9):
+Criterion (dataset-derived, defined and measured in this module):
 
   An instance is "small damage" when its resized-512 mask area is below the
   25th percentile of the *train split* per-instance mask-area distribution.

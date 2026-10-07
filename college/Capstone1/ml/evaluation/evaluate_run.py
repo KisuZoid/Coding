@@ -1,8 +1,8 @@
 """Phase 7 evaluation harness: full-split metrics + qualitative outputs.
 
 Loads a trained checkpoint (produced by `ml/training/train.py`) and computes,
-for the validation and test splits, the full metric set locked in
-`docs/research/segmentation-experiment-config.md`:
+for the validation and test splits, the full metric set implemented in
+`ml/evaluation/metrics.py`:
 
   - overall: mean IoU, mean Dice, mean precision, mean recall, pixel accuracy;
   - per-class: IoU, Dice, precision, recall (channels 1..6);
@@ -12,7 +12,8 @@ for the validation and test splits, the full metric set locked in
 Writes `evaluation_summary.json` and, for a strided sample of images, a
 qualitative montage (original / GT / prediction / overlay) into
 `<out_dir>/evaluation/`. Active artifacts live outside git under `ml/experiments/`;
-archived runs sit under `archive/experiments/` (also git-ignored).
+pilot and legacy provenance is recorded in `ml/experiments/registry.json` (the
+`archive/experiments/` path is not present in this checkout, ADR 0015).
 
 Example (`ai` env):
 

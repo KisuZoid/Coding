@@ -238,7 +238,7 @@
   {
     "experiment_id": "pilot15_baseline-20260922-110722",
     "status": "SUPERSEDED",
-    "status_reason": "15-epoch pilot (seed 0, full official splits), foreground mIoU 0.6127 @ epoch 14. Kept as the research baseline record; demo default is pilot15_hybrid per the research plan. Intermediate pilot \u2014 not a final baseline-vs-hybrid conclusion.",
+    "status_reason": "15-epoch pilot (seed 0, full official splits), foreground mIoU 0.6127 @ epoch 14. Kept as the research baseline record; later superseded as demo default by the controlled 60-epoch catalogue (ADR 0012). Intermediate pilot \u2014 not a final baseline-vs-hybrid conclusion.",
     "config": {
       "data_root": "/content/data/CarDD_COCO",
       "split": "train2017",

@@ -96,9 +96,8 @@ ml/models/         ResNet34UNet, HybridSegmentation, legacy Cardd models
 ml/training/       Research-only training pipeline
 ml/inference/      Production architecture-aware engine
 ml/evaluation/     Metrics and full-split evaluation
-ml/experiments/    Git-ignored active records/checkpoints and registry
-archive/           Superseded docs, code, and experiment provenance
-docs/decisions/    ADRs 0001–0013
+ml/experiments/    Tracked run records/registry; checkpoints ignored
+docs/decisions/    ADRs 0001–0015
 docs/research/     Literature review and implementation reconciliation
 tests/             API, engine, catalogue, and integration tests
 ```

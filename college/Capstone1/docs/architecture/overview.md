@@ -13,8 +13,7 @@ apps/api/       FastAPI routers, application services, state, storage, catalogue
 ml/inference/   Production segmentation engine and evidence payload
 ml/training/    Research-only dataset, training, loss, and checkpoint code
 ml/evaluation/  Full-split metrics and qualitative evaluation
-ml/experiments/ Git-ignored checkpoints, run records, and registry
-archive/        Superseded docs, code, and experiment provenance
+ml/experiments/ Tracked run records and registry; checkpoints ignored
 ```
 
 The frontend communicates only through typed HTTP contracts. The API depends
@@ -94,8 +93,9 @@ architecture, seed, hyperparameters, metrics, assumptions, and Git revision in
 and the explicit catalogue.
 
 Active experiment directories retain only `best_checkpoint.pt` and
-`run_record.json`. Pilot and legacy artifacts remain under
-`archive/experiments/` for provenance. The repository never commits weights.
+`run_record.json`. Pilot and legacy provenance lives in the tracked
+`ml/experiments/registry.json`; the former `archive/` tree is not part of this
+checkout (ADR 0015). The repository never commits weights.
 
 The final-100 record is intentionally marked
 `PARTIAL_RECONSTRUCTED_FROM_CHECKPOINTS`; missing epochs and termination reason

@@ -26,6 +26,28 @@ experiment results remain in the ADRs, archived documents, and Git history.
 - `ml/inference/engine.py` dispatches from checkpoint `model_arch` metadata and
   reports the selected model ID. The API does not import training code.
 
+## Conference paper — 2026-10-08
+
+- `docs/research/conference_paper/paper.tex` + `paper.pdf` is a 6-page IEEE
+  conference paper (exactly 6 compiled pages), 16 references drawn from
+  `docs/research/references.bib`, sections I–VII plus abstract, index terms,
+  and acknowledgment. Compiles with
+  `tectonic -X compile paper.tex` from inside the directory.
+- Figures: `conference_paper/figures/make_figures.py` regenerates all three
+  figures (and `figure_data.json`) from `run_record.json` only; it uses a
+  matplotlib-native text-extent audit for overlap checking because
+  `pdftotext -bbox` reports false overlaps for STIX (CID TrueType) text.
+- Content contract honored: controlled four-run comparison only, exploratory
+  `final100_hybrid_seed42` reported separately as partial, no significance or
+  superiority claim, no test-split number, no small-damage slice result (the
+  slice is defined but absent from every run record), no cost/area claims.
+- Verified: 6 pages, 0 overfull boxes, 0 unresolved citations, all section
+  headings, both tables, three figures, and every reported number re-derived
+  from the run records (per-class deltas computed from unrounded values).
+- Preamble uses `mathptmx` + `[T1]{fontenc}` so the body is Times-compatible
+  (NimbusRom) and figures use STIX; without them Tectonic falls back to Latin
+  Modern and emits `TU/ptm` font warnings.
+
 ## Active model evidence
 
 | Model ID | Architecture | Seed | Status | Best val foreground mIoU | Best epoch |
@@ -48,16 +70,18 @@ matched comparison. The hybrid seed-1337 run retains its resume metadata.
   outputs are MODEL PREDICTION; image-relative area ratios are DERIVED
   FEATURES.
 - Active experiment directories retain `best_checkpoint.pt` and
-  `run_record.json` only. `ml/experiments/` and `archive/experiments/` are
-  git-ignored local storage.
-- Pilot and legacy experiment provenance is under `archive/experiments/`.
-  Generated weights, datasets, `.env`, and storage content must never be
-  committed.
+  `run_record.json` only. The run records and `ml/experiments/registry.json`
+  are tracked; checkpoints, weights, datasets, `.env`, and storage content are
+  git-ignored.
+- Pilot and legacy experiment provenance lives in `ml/experiments/registry.json`
+  (entries marked `SUPERSEDED`). No `archive/` tree exists in this checkout;
+  the deleted archive documents are recoverable from Git history `c606e12^`
+  (ADR 0015).
 - The local `.env` was changed to use `MODEL_ID=final60_hybrid_seed42`; it also
   contains a secret credential and remains ignored.
 - The live cinematic scene 4 retains 84 OCR-audited frames. Frames 085–240,
-  which contained obsolete repair-action and repair-cost copy, are archived at
-  `archive/cinematic/legacy-public-4/` and are not served.
+  which contained obsolete repair-action and repair-cost copy, were removed
+  from the repository and are not served.
 
 ## Product contract
 
@@ -105,6 +129,31 @@ exercise the legacy configured-checkpoint route, and the header connectivity
 chip is intentionally hidden below the `sm` breakpoint, which the shell and
 responsive specs asserted as visible on every viewport.
 
+## 2026-10-08 follow-up session
+
+- Resolved the transposed hybrid seed-42 checkpoints. After the swap, each
+  directory's `best_checkpoint.pt` matches its run record (label, epochs, seed,
+  arch, epoch, best value). MD5 identities are recorded in ADR 0014; run
+  records were not touched. `final60_hybrid_seed42` serves epoch-49
+  (0.6701672077) and `final100_hybrid_seed42` holds epoch-58 (0.6715497971).
+  A guard test (`test_checkpoint_provenance_matches_catalogue_entry`, 5 cases)
+  now fails fast on any future mismatch.
+- Swept stale references: the registry `status_reason` of `pilot15_baseline`
+  no longer says "demo default is pilot15_hybrid" (the default is
+  `final60_hybrid_seed42`, ADR 0012); docs no longer describe the run records/
+  registry as "ignored" (they are tracked; weights stay ignored); ADR ranges
+  now read `0001–0015`; deck slide 13 archive/ lines were reworded; and
+  `evaluate_run.py`/`small_damage.py` no longer cite the deleted
+  `docs/research/segmentation-experiment-config.md`.
+- ADR 0015 records that no `archive/` tree exists in this checkout: pilot and
+  legacy provenance lives in the tracked `ml/experiments/registry.json`; the
+  deleted archive documents are recoverable from Git history
+  `0480d35..c606e12^`; cinematic frames 085–240 and the pilot experiment
+  directories are not present on this machine.
+- Full gates re-run green 2026-10-08: `pytest` 151 passed / 1 skipped; `ruff`
+  clean; `mypy` clean; Next.js `build` pass; Playwright 34 passed / 8
+  intentional skips.
+
 ## Open items
 
 - Lock the RQ2 confidence-honesty operational definition.
@@ -116,6 +165,11 @@ responsive specs asserted as visible on every viewport.
   in the repository: the report and deck are produced by an out-of-tree
   generator kept outside the worktree. Decide whether that generator should be
   committed so the deliverables are reproducible from the repository alone.
+- The `Capstone report/` `.docx` and `Group Report/` PDFs match the catalogue
+  numbers but still say "thirteen ADRs" and that the 156 unused frames "were
+  moved to archive/"; both are stale (fifteen ADRs; no archive tree, ADR 0015).
+  Fix in the next document pass by the user; the files are user-managed
+  `.docx`/PDF deliverables, not repository code.
 
 ## Invariants
 

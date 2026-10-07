@@ -140,14 +140,14 @@ AutoInspect-X/
 │   ├── architecture/    # Current system architecture and model boundary
 │   ├── research/        # Literature review and implementation reconciliation
 │   ├── ml/              # ML engineering guidelines
-│   └── decisions/       # ADRs 0001–0013
+│   └── decisions/       # ADRs 0001–0015
 ├── ml/
 │   ├── datasets/        # CarDD audit and typed data adapter
 │   ├── models/          # ResNet34UNet, HybridSegmentation, legacy Cardd models
 │   ├── training/        # Research-only training pipeline
 │   ├── evaluation/      # Full-split metrics and qualitative evaluation
 │   ├── inference/       # Architecture-aware production engine
-│   └── experiments/     # Git-ignored checkpoints, run records, registry
+│   └── experiments/     # Tracked run records/registry; checkpoints ignored
 ├── apps/
 │   ├── api/              # FastAPI routes, model catalogue, container, state
 │   └── web/              # Next.js photo-first demo

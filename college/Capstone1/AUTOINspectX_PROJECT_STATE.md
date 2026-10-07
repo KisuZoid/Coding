@@ -124,10 +124,12 @@ ml/experiments/<model_id>/best_checkpoint.pt
 ml/experiments/<model_id>/run_record.json
 ```
 
-`ml/experiments/registry.json` is the local index. Pilot experiment directories
-and legacy experiment directories are under `archive/experiments/`. Pilot
-periodic snapshots were removed from live storage. These paths are git-ignored;
-weights, datasets, `.env`, and storage content must never be committed.
+`ml/experiments/registry.json` is the index and holds the pilot and legacy
+entries with `SUPERSEDED` status; no `archive/experiments/` directory exists in
+this checkout (ADR 0015). Pilot periodic snapshots were removed from live
+storage. Checkpoints, weights, datasets, `.env`, and storage content are
+git-ignored and must never be committed; the run records and registry are
+tracked.
 
 ADR 0011 remains the scope boundary. Reintroducing cost-like fields or physical
 area claims requires a new ADR and evidence review.
