@@ -1,0 +1,13 @@
+# Capstone2 weight audit — 2026-12-16
+
+- Strict offline torchvision ResNet34 loading reported zero missing and unexpected keys. Both production trainer constructors carried identical encoder tensors to the local ImageNet source. A backward pass found only the unused classifier weight and bias without gradients in either architecture. The classifier tensors are frozen and retained for checkpoint compatibility in [resnet34_unet.py](../../ml/models/resnet34_unet.py#L59).
+- Recomputed foreground weights from the train-only raster counts and matched all five historical run records. By category ID the pixel counts were 41,309,056, 40,621,103, 1,068,517, 65,985,540, 22,296,646 and 17,527,305. The resulting weights were 0.5036, 0.5079, 3.1314, 0.3985, 0.6855 and 0.7732 with background 0.1. ADR 0018 records the separate historical sampling-cache defect. Derived cache filenames now follow the dataset manifest hash. [Class-statistics cache](../../ml/training/class_stats.py#L147)
+- ImageNet channel statistics are mean (0.485, 0.456, 0.406) and SD (0.229, 0.224, 0.225). SegFormer uses them by default. Capstone1 ResNet/hybrid used RGB [0,1] without channel standardization. The opt-in normalization ablation is applied consistently to training, evaluation and checkpoint inference.
+- Five Capstone1 checkpoint architecture tags, zero-based best epochs (58, 50, 44, 47 and 49) and best validation metrics were checked against their own run records. The periodic or final epoch does not identify the best checkpoint.
+- The earlier EMA serialization defect is documented in ADR 0016. New checkpoints store EMA inference tensors and raw optimizer state separately. The trainer records the EMA flag, and the final validation reloads the saved best inference state. Checkpoint and resume history writes are atomic. [Checkpoint writer](../../ml/training/train.py#L508)
+
+## 2026-12-16 accuracy replay
+
+The two torchvision backbones matched their pretrained ResNet34 ImageNet channel constants under the opt-in normalization path. MiT-B1 loaded all source keys strictly and used the mean and standard deviation from the pinned NVIDIA processor. Preserving raw RGB input for the historical ResNet34 comparison reproduced its original contract.
+
+Each of the five verified legacy archives stores an EMA shadow whose trained tensors differ from model_state. Rebuilding the evaluated weight state from that shadow, while retaining the checkpoint buffers, reproduced every reported best validation foreground mIoU within 0.00005. The archived raw model path is documented separately in the local accuracy report. New trainer checkpoints use the evaluated weight state at save time.

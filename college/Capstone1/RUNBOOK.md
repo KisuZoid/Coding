@@ -240,3 +240,7 @@ typecheck, and build passed during the current change. Full pytest, Playwright,
 documentation compilation, and deliverable regeneration remain tracked in
 `TASKS.md`. The `public/4/` textual OCR audit is complete; direct visual
 interpretation was unavailable in the current tool environment.
+
+## Capstone2 — 2026-12-16
+
+Use the model-free `python -m ml.datasets.verify_cardd --data-root datasets/CarDD_COCO` check before smoke training. The curated builder is `python -m ml.datasets.build_cardd_v2 --data-root datasets/CarDD_COCO --output datasets/cardd_v2`. The improved recipe uses `--dataset cardd_v2 --strong-augmentation --small-damage-sampling --train-size 544`. The third model uses `--model segformer_b1`. Run `python -m ml.evaluation.compare_runs --markdown` after copying Colab results. [Training and resume guide](docs/colab/TRAINING.md)

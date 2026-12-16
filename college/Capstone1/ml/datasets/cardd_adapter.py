@@ -50,6 +50,11 @@ class CarddAdapter:
             raise ValueError(f"split must be one of {CARDD_SPLITS}, got {split!r}")
         self._root = Path(data_root)
         self._split = split
+        manifest = self._root / "manifest.json"
+        image_root = self._load_json(manifest).get("image_root") if manifest.is_file() else None
+        self._original_images = (
+            self._root / image_root if isinstance(image_root, str) else self._root
+        )
         self._categories, self._images = self._load()
 
     @staticmethod
@@ -124,6 +129,8 @@ class CarddAdapter:
     def load_image(self, image: CarddImage) -> np.ndarray:
         """Read an image as RGB. Raises FileNotFoundError on a missing file."""
         path = self._root / self._split / image.file_name
+        if self._original_images != self._root and not path.is_file():
+            path = self._original_images / self._split / image.file_name
         img = cv2.imread(str(path))
         if img is None:
             raise FileNotFoundError(f"missing image: {path}")

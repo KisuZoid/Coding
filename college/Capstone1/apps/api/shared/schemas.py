@@ -23,7 +23,7 @@ class ModelInfo(BaseModel):
     architecture: str
     seed: int
     configured_epochs: int
-    status: Literal["CONTROLLED", "EXPLORATORY"]
+    status: Literal["CONTROLLED", "EXPLORATORY", "NOT_TRAINED"]
     controlled: bool
     available: bool
     checkpoint: str

@@ -31,6 +31,13 @@ test.describe("application shell", () => {
     await expect(page.getByPlaceholder(COMPOSER_PLACEHOLDER)).toBeVisible();
   });
 
+  test("selector lists the pending SegFormer and defaults to the trained hybrid", async ({ page }) => {
+    await openDemo(page);
+    const selector = page.locator("#model-selector");
+    await expect(selector).toHaveValue("final60_hybrid_seed42");
+    await expect(selector.getByRole("option", { name: /SegFormer-B1.*not yet trained/ })).toBeDisabled();
+  });
+
   test("shell fills the viewport without a page-level scrollbar", async ({ page }) => {
     await openDemo(page);
     const shell = page.locator("[data-shell]");

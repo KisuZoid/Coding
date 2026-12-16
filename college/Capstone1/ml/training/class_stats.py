@@ -17,6 +17,7 @@ Run inside the `ai` conda environment.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from dataclasses import asdict, dataclass
@@ -30,6 +31,8 @@ import numpy as np
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _TARGET_512 = (512, 512)
 DEFAULT_CACHE = _REPO_ROOT / "ml" / "datasets" / "reports" / "train2017_class_stats.json"
+# Capstone1 tracked cache is preserved; new derived caches go under reports/capstone2/.
+DERIVED_CACHE_DIR = _REPO_ROOT / "ml" / "datasets" / "reports" / "capstone2"
 BACKGROUND_PIXEL_WEIGHT = 0.1  # fixed reduced background weight (spec 19A)
 
 
@@ -107,6 +110,27 @@ def compute_train_class_stats(data_root: Path | str, split: str = "train2017") -
     )
 
 
+def _load_valid_stats(path: Path, split: str) -> TrainClassStats | None:
+    if not path.is_file():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("split") != split:
+        return None
+    stats = TrainClassStats(
+        split=str(data["split"]),
+        class_pixel_counts={int(k): int(v) for k, v in data["class_pixel_counts"].items()},
+        foreground_weights={int(k): float(v) for k, v in data["foreground_weights"].items()},
+        background_weight=float(data["background_weight"]),
+        image_ids=[int(v) for v in data["image_ids"]],
+        sampling_weights=[float(v) for v in data["sampling_weights"]],
+    )
+    if len(stats.image_ids) != len(stats.sampling_weights):
+        return None
+    if not all(1.0 <= w <= 3.0 and math.isfinite(w) for w in stats.sampling_weights):
+        return None
+    return stats
+
+
 def get_train_class_stats(
     data_root: Path | str,
     split: str = "train2017",
@@ -114,27 +138,26 @@ def get_train_class_stats(
 ) -> TrainClassStats:
     """Return cached (preferred) or freshly computed train-split statistics.
 
-    The cache carries the split name and is regenerated on a mismatch, so a
-    different split can never silently reuse another split's statistics.
+    The Capstone1 tracked cache (``ml/datasets/reports/train2017_class_stats.json``)
+    is read-only evidence and is never overwritten. If it fails validation, newly
+    derived statistics are written under ``ml/datasets/reports/capstone2/``.
     """
-    path = cache_path or DEFAULT_CACHE
-    if path.is_file():
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and data.get("split") == split:
-            stats = TrainClassStats(
-                split=str(data["split"]),
-                class_pixel_counts={int(k): int(v) for k, v in data["class_pixel_counts"].items()},
-                foreground_weights={
-                    int(k): float(v) for k, v in data["foreground_weights"].items()
-                },
-                background_weight=float(data["background_weight"]),
-                image_ids=[int(v) for v in data["image_ids"]],
-                sampling_weights=[float(v) for v in data["sampling_weights"]],
-            )
-            if len(stats.image_ids) == len(stats.sampling_weights) and all(
-                1.0 <= w <= 3.0 and math.isfinite(w) for w in stats.sampling_weights
-            ):
-                return stats
+    root = Path(data_root)
+    manifest = root / "manifest.json"
+    derived_cache = DERIVED_CACHE_DIR / f"{split}_class_stats.json"
+    if manifest.is_file():
+        key = hashlib.sha256(manifest.read_bytes()).hexdigest()[:16]
+        derived_cache = DERIVED_CACHE_DIR / f"{split}_{key}_class_stats.json"
+    candidates: list[Path] = []
+    if cache_path is not None:
+        candidates.append(cache_path)
+    else:
+        candidates.extend([derived_cache] if manifest.is_file() else [DEFAULT_CACHE, derived_cache])
+    for candidate in candidates:
+        stats = _load_valid_stats(candidate, split)
+        if stats is not None:
+            return stats
+
     stats = compute_train_class_stats(data_root, split)
     payload = stats.to_dict()
     payload.update(
@@ -143,11 +166,17 @@ def get_train_class_stats(
             "note": (
                 "Rasterized CarDD-COCO annotation pixel counts at 512x512 from the "
                 f"{split} split only. Not validation/test statistics; not ground-truth "
-                "damage evidence."
+                "damage evidence. Derived by Capstone2 code; tracked Capstone1 cache "
+                "left unchanged."
             ),
             "generated": datetime.now(UTC).isoformat(),
+            "derived_cache": True,
         }
     )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    out_path = cache_path or derived_cache
+    # Never overwrite the tracked Capstone1 evidence cache.
+    if out_path.resolve() == DEFAULT_CACHE.resolve():
+        out_path = derived_cache
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return stats

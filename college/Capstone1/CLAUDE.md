@@ -237,8 +237,8 @@ No direct cross-boundary imports.
 Backend commands use the `ai` conda environment:
 
 ```bash
-ruff check apps/ ml/ tests/ conftest.py
-ruff format --check apps/ ml/ tests/ conftest.py
+ruff check apps/ ml/ tests/
+ruff format --check apps/ ml/ tests/
 python -m mypy apps/ ml/ tests/
 python -m pytest tests/
 ```

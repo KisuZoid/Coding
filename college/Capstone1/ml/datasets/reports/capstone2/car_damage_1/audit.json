@@ -1,0 +1,228 @@
+{
+  "dataset": "car_damage_1",
+  "source_readmes": {
+    "README.roboflow.txt": "\ndamage-clean-v1 - v1 2026-10-06 1:58pm\n==============================\n\nThis dataset was exported via roboflow.com on December 14, 2026 at 6:05 AM GMT\n\nRoboflow is an end-to-end computer vision platform that helps you\n* collaborate with your team on computer vision projects\n* collect & organize images\n* understand and search unstructured image data\n* annotate, and create datasets\n* export, train, and deploy computer vision models\n* use active learning to improve your dataset over time\n\nFor state of the art Computer Vision training notebooks you can use with this dataset,\nvisit https://github.com/roboflow/notebooks\n\nTo find over 100k other datasets and pre-trained models, visit https://universe.roboflow.com\n\nThe dataset includes 4658 images.\nDamage are annotated in COCO Segmentation format.\n\nThe following pre-processing was applied to each image:\n* Auto-orientation of pixel data (with EXIF-orientation stripping)\n\nNo image augmentation techniques were applied.\n\n\n",
+    "README.dataset.txt": "# damage-clean-v1 > 2026-10-06 1:58pm\nhttps://universe.roboflow.com/claimautomation/damage-clean-v1\n\nProvided by a Roboflow user\nLicense: BY-NC-SA 4.0\n\n"
+  },
+  "splits": {
+    "train": {
+      "images": 4028,
+      "annotations": 10144,
+      "categories": {
+        "0": "damage",
+        "1": "Damage",
+        "2": "Major-Dent",
+        "3": "Minor-Dent",
+        "4": "Scratch"
+      }
+    },
+    "valid": {
+      "images": 313,
+      "annotations": 826,
+      "categories": {
+        "0": "damage",
+        "1": "Damage",
+        "2": "Major-Dent",
+        "3": "Minor-Dent",
+        "4": "Scratch"
+      }
+    },
+    "test": {
+      "images": 317,
+      "annotations": 835,
+      "categories": {
+        "0": "damage",
+        "1": "Damage",
+        "2": "Major-Dent",
+        "3": "Minor-Dent",
+        "4": "Scratch"
+      }
+    }
+  },
+  "totals": {
+    "images": 4658,
+    "annotations": 11805
+  },
+  "integrity": {
+    "unreadable_images": [],
+    "missing_annotations": [],
+    "zero_area_masks": 0,
+    "polygons_outside_image": 0,
+    "missing_mask_or_bbox": 0,
+    "duplicate_annotation_ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50
+    ],
+    "rle_unhandled": 0
+  },
+  "image_stats": {
+    "width": {
+      "count": 4658,
+      "min": 320.0,
+      "p10": 1040.0,
+      "median": 1599.0,
+      "p90": 1600.0,
+      "max": 4160.0,
+      "mean": 1408.0856590811507
+    },
+    "height": {
+      "count": 4658,
+      "min": 240.0,
+      "p10": 720.0,
+      "median": 963.0,
+      "p90": 1204.0,
+      "max": 4096.0,
+      "mean": 1055.325246887076
+    },
+    "aspect": {
+      "count": 4658,
+      "min": 0.3948,
+      "p10": 1.3289,
+      "median": 1.3333,
+      "p90": 1.7778,
+      "max": 2.5641,
+      "mean": 1.3836360025762127
+    },
+    "blur_var_laplacian": {
+      "count": 4658,
+      "min": 6.589,
+      "p10": 86.97820000000002,
+      "median": 405.617,
+      "p90": 1276.5444000000005,
+      "max": 14566.56,
+      "mean": 594.5940796479176
+    },
+    "brightness_mean": {
+      "count": 4658,
+      "min": 35.86,
+      "p10": 105.764,
+      "median": 125.9625,
+      "p90": 147.0971,
+      "max": 218.737,
+      "mean": 126.20999098325463
+    },
+    "contrast_std": {
+      "count": 4658,
+      "min": 11.334,
+      "p10": 47.938199999999995,
+      "median": 58.963499999999996,
+      "p90": 68.70960000000001,
+      "max": 98.516,
+      "mean": 58.52280571060541
+    },
+    "overlay_corner_edge_density": {
+      "count": 4658,
+      "min": 0.00278,
+      "p10": 0.033477,
+      "median": 0.10539000000000001,
+      "p90": 0.23310700000000006,
+      "max": 0.38145,
+      "mean": 0.12106074280807214
+    }
+  },
+  "annotation_stats": {
+    "instances_per_class": {
+      "Scratch": 6178,
+      "Major-Dent": 1594,
+      "Minor-Dent": 1455,
+      "Damage": 2578
+    },
+    "small_instance_share_per_class": {
+      "Scratch": {
+        "small": 5093,
+        "total": 6178,
+        "share": 0.8244
+      },
+      "Major-Dent": {
+        "small": 620,
+        "total": 1594,
+        "share": 0.389
+      },
+      "Minor-Dent": {
+        "small": 977,
+        "total": 1455,
+        "share": 0.6715
+      },
+      "Damage": {
+        "small": 1320,
+        "total": 2578,
+        "share": 0.512
+      }
+    },
+    "border_touch_per_class": {
+      "Scratch": 106,
+      "Damage": 83,
+      "Major-Dent": 58,
+      "Minor-Dent": 21
+    },
+    "overlap_images": 763,
+    "large_mask_ratio_gt_0_5": 4
+  },
+  "duplicates_inside_dataset": {
+    "exact_phash_groups": 0,
+    "exact_dhash_groups": 0,
+    "near_duplicate_note": "only exact hash groups and coarse-bucket near check performed (bounded)"
+  },
+  "leakage_vs_cardd": {
+    "count": 0,
+    "val_or_test_leaks": [],
+    "examples": [],
+    "near_checked_pairs_bucketed": 599
+  },
+  "cross_dataset_duplicates": {
+    "note": "UNVERIFIED in this fast pass; full cross-dataset near-dup check not completed."
+  },
+  "notes": [
+    "Visual semantic mask-quality assessment is UNVERIFIED: agent did not manually inspect every image; contact sheets + heuristics generated.",
+    "Embedding near-duplicate check NOT RUN (no embedding model/dependency added).",
+    "Roboflow download-group splits treated as source grouping only."
+  ]
+}

@@ -9,8 +9,8 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MODEL_ID = "final60_hybrid_seed42"
 LEGACY_MODEL_ID = "legacy_configured"
 
-ModelStatus = Literal["CONTROLLED", "EXPLORATORY"]
-ModelFamily = Literal["baseline", "hybrid"]
+ModelStatus = Literal["CONTROLLED", "EXPLORATORY", "NOT_TRAINED"]
+ModelFamily = Literal["baseline", "hybrid", "segformer"]
 
 
 class UnknownModelError(ValueError):
@@ -36,22 +36,43 @@ class ModelSpec:
     def relative_checkpoint(self) -> str:
         return self.checkpoint.relative_to(REPOSITORY_ROOT).as_posix()
 
+    @property
+    def available(self) -> bool:
+        return self.checkpoint.is_file() and (
+            self.status != "NOT_TRAINED" or self._released_record(self._read_record())
+        )
+
+    def _released_record(self, record: dict[str, Any]) -> bool:
+        config = record.get("config")
+        return (
+            isinstance(config, dict)
+            and config.get("model_arch") == self.architecture
+            and config.get("experiment_label") == self.model_id
+            and config.get("seed") == self.seed
+            and config.get("epochs") == self.configured_epochs
+            and record.get("status") == "CONTROLLED"
+            and isinstance(record.get("best_val_foreground_miou"), int | float)
+        )
+
     def public_info(self) -> dict[str, Any]:
-        record = self._read_record()
+        status = "CONTROLLED" if self.status == "NOT_TRAINED" and self.available else self.status
+        record = {} if status == "NOT_TRAINED" else self._read_record()
         best_metric = record.get("best_val_foreground_miou")
         best_epoch = record.get("best_epoch")
         git_revision = record.get("git_revision")
-        record_status = record.get("record_status")
+        record_status = "NOT_TRAINED" if status == "NOT_TRAINED" else record.get("record_status")
         return {
             "model_id": self.model_id,
-            "label": self.label,
+            "label": self.label.removesuffix(" · not yet trained")
+            if self.available
+            else self.label,
             "family": self.family,
             "architecture": self.architecture,
             "seed": self.seed,
             "configured_epochs": self.configured_epochs,
-            "status": self.status,
-            "controlled": self.status == "CONTROLLED",
-            "available": self.checkpoint.is_file(),
+            "status": status,
+            "controlled": status == "CONTROLLED",
+            "available": self.available,
             "checkpoint": self.relative_checkpoint,
             "experiment_id": self.experiment_id,
             "best_val_foreground_miou": (
@@ -159,6 +180,17 @@ MODEL_SPECS: tuple[ModelSpec, ...] = (
         "EXPLORATORY",
         "final100_hybrid_seed42",
         "Exploratory continuation resumed from final60_hybrid_seed42; not a matched comparison.",
+    ),
+    _spec(
+        "c2_segformer_b1_seed42",
+        "SegFormer-B1 · seed 42 · not yet trained",
+        "segformer",
+        "segformer_b1",
+        42,
+        60,
+        "NOT_TRAINED",
+        "c2_segformer_b1_seed42",
+        "Planned Capstone2 comparison on CarDD. Training results are pending.",
     ),
 )
 

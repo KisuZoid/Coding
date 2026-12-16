@@ -1,0 +1,20 @@
+{
+  "weights_dir": "weights/mit-b1",
+  "weights_sha256": "980b86b60db37b1b1528086f6c53d253d879e9e09ebe07397b40fd275738a3bf",
+  "encoder_tensor_count": 192,
+  "classification_state_dict_count": 194,
+  "missing_keys": [],
+  "unexpected_keys": [],
+  "mismatched_keys": [],
+  "counts": {
+    "matched_or_loaded": 194,
+    "missing": 0,
+    "unexpected": 0,
+    "mismatched": 0
+  },
+  "offline_env": {
+    "HF_HUB_OFFLINE": "1",
+    "TRANSFORMERS_OFFLINE": "1"
+  },
+  "note": "Offline isolated load of packaged NVIDIA MiT-B1 classification checkpoint. B0 not packaged in this repo; no B0 offline-load evidence recorded."
+}

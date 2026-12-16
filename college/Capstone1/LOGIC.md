@@ -30,7 +30,8 @@ as working software.
 ```
 1. Session creation
    POST /inspection/session — one session id, owned by the user; an optional
-   `model_id` must be one of the five catalogue entries. The default is
+   `model_id` must identify a released catalogue entry. The Capstone2 SegFormer-B1 entry
+   is visible as NOT_TRAINED and unavailable for selection. The default is
    `final60_hybrid_seed42`. The selection is persisted in session state and
    can be changed with PATCH /inspection/{id}/model before analysis.
 
@@ -190,3 +191,11 @@ needed (pure evaluation, no side effects).
 **Idempotency:** safe to re-run — build outputs (`.next`, venv) are ephemeral
 per-run; the only persistent writes would be storage/training dirs, which live
 in fresh CI checkouts.
+
+## Capstone2 exploratory tuning
+
+After the controlled runs, the optional Colab launcher runs the five trials in ADR 0017 serially. Each starts from the same pretrained initialization and uses its own experiment label. The launcher reuses completed records with matching configuration and source revision and ranks recipes by best validation foreground mIoU. The full-data confirmation uses a separate experiment label.
+
+## Capstone2 training and evaluation
+
+The controlled comparison uses original CarDD. Curated v2 changes train area metadata and exposes opt-in augmentation and sampling. The optional external manifest supplies exploratory weak labels in the train split only. The best checkpoint receives a validation pass for the small-damage metric at training end. Explicit split selection keeps the test pass separate from validation.

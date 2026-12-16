@@ -111,42 +111,37 @@ def resize_targets_nearest(targets: Tensor, size: tuple[int, int]) -> Tensor:
     return cast(Tensor, F.interpolate(targets, size=size, mode="nearest"))
 
 
-def _soft_dice_loss(logits: Tensor, targets: Tensor, smooth: float = DICE_SMOOTH) -> Tensor:
-    """Soft multi-class Dice loss over the six foreground classes only.
-
-    Background channel 0 is excluded from the mean (architecture spec 19A).
-    """
-    probs = torch.softmax(logits, dim=1)
-    num_classes = int(logits.shape[1])
-    losses: list[Tensor] = []
-    for class_id in range(1, num_classes):
-        pred = probs[:, class_id]
-        target = targets[:, class_id]
-        numerator = 2.0 * (pred * target).sum() + smooth
-        denominator = pred.sum() + target.sum() + smooth
-        losses.append(1.0 - numerator / denominator)
-    if not losses:
-        return torch.zeros((), device=logits.device, dtype=logits.dtype)
-    return torch.stack(losses).mean()
+PIXEL_IGNORE_INDEX = -100
 
 
-def _focal_loss(
+def loss_terms(
     logits: Tensor,
-    targets_idx: Tensor,
+    targets: Tensor,
     weights: Tensor,
+    smooth: float = DICE_SMOOTH,
     gamma: float = FOCAL_GAMMA,
-) -> Tensor:
-    """Multi-class Focal loss (architecture spec 19A), averaged over pixels."""
-    num_classes = int(logits.shape[1])
-    probs = torch.softmax(logits, dim=1)
-    log_probs = torch.log_softmax(logits, dim=1)
-    cls_idx = targets_idx.clamp(min=0, max=num_classes - 1)
-    one_hot = F.one_hot(cls_idx, num_classes).permute(0, 3, 1, 2).to(dtype=probs.dtype)
-    pt = (probs * one_hot).sum(dim=1)
-    log_pt = (log_probs * one_hot).sum(dim=1)
-    class_weight = weights[cls_idx]
-    focal = -(class_weight * (1.0 - pt).pow(gamma) * log_pt)
-    return cast(Tensor, focal.mean())
+    *,
+    valid: Tensor | None = None,
+) -> tuple[Tensor, Tensor]:
+    """Return foreground Dice and weighted Focal. False validity masks all loss gradients."""
+    log_probs = torch.log_softmax(logits.float(), dim=1)
+    probs = log_probs.exp()
+    indices = targets.argmax(dim=1)
+    log_pt = log_probs.gather(1, indices.unsqueeze(1)).squeeze(1)
+    focal = -(weights[indices] * (1.0 - log_pt.exp()).pow(gamma) * log_pt)
+    if valid is not None:
+        probs = probs * valid.unsqueeze(1)
+        targets = targets * valid.unsqueeze(1)
+        focal = (focal * valid).sum() / valid.sum().clamp_min(1)
+    else:
+        focal = focal.mean()
+    pred = probs[:, 1:]
+    gold = targets[:, 1:]
+    dims = (0, 2, 3)
+    overlap = (pred * gold).sum(dim=dims)
+    support = pred.sum(dim=dims) + gold.sum(dim=dims)
+    dice = 1.0 - (2.0 * overlap + smooth) / (support + smooth)
+    return dice.sum() / max(dice.numel(), 1), focal
 
 
 def level_loss(
@@ -155,12 +150,47 @@ def level_loss(
     weights: Tensor,
     smooth: float = DICE_SMOOTH,
     gamma: float = FOCAL_GAMMA,
+    *,
+    dice_weight: float = 0.5,
+    valid: Tensor | None = None,
 ) -> Tensor:
-    """0.5 Dice + 0.5 Focal for one prediction scale (architecture spec 19A)."""
-    targets_idx = targets.argmax(dim=1)
-    dice = _soft_dice_loss(logits, targets, smooth=smooth)
-    focal = _focal_loss(logits, targets_idx, weights, gamma=gamma)
-    return 0.5 * dice + 0.5 * focal
+    dice, focal = loss_terms(logits, targets, weights, smooth, gamma, valid=valid)
+    return dice_weight * dice + (1.0 - dice_weight) * focal
+
+
+def auxiliary_objective(logits: Tensor, target: Tensor, valid: Tensor | None, name: str) -> Tensor:
+    """Optional Lovasz foreground Jaccard surrogate or trimap cross-entropy."""
+    if name == "boundary":
+        planes = F.one_hot(target, logits.shape[1]).permute(0, 3, 1, 2).float()
+        band = (F.max_pool2d(planes, 5, 1, 2) + F.max_pool2d(-planes, 5, 1, 2)).amax(1) > 0
+        if valid is not None:
+            # Exclude the ignore boundary as well as the ignored pixels.
+            band = band & (F.max_pool2d((~valid).unsqueeze(1).float(), 5, 1, 2)[:, 0] == 0)
+        return (F.cross_entropy(logits.float(), target, reduction="none") * band).sum() / (
+            band.sum().clamp_min(1)
+        )
+    if name != "lovasz":
+        raise ValueError(f"Unknown additional loss {name!r}")
+    probs = logits.float().softmax(1).transpose(1, 3)
+    target = target.transpose(1, 2)
+    if valid is not None:
+        selection = valid.transpose(1, 2)
+        probs, target = probs[selection], target[selection]
+    else:
+        probs, target = probs.reshape(-1, logits.shape[1]), target.reshape(-1)
+    terms = []
+    for cls in range(1, logits.shape[1]):
+        foreground = (target == cls).float()
+        if foreground.any():
+            errors = (foreground - probs[:, cls]).abs()
+            ordered, order = errors.sort(descending=True)
+            foreground = foreground[order]
+            intersection = foreground.sum() - foreground.cumsum(0)
+            union = foreground.sum() + (1.0 - foreground).cumsum(0)
+            jaccard = 1.0 - intersection / union
+            gradient = torch.cat((jaccard[:1], jaccard[1:] - jaccard[:-1]))
+            terms.append(torch.dot(ordered, gradient))
+    return torch.stack(terms).mean() if terms else logits.sum() * 0
 
 
 def dice_focal_loss(
@@ -173,6 +203,11 @@ def dice_focal_loss(
     weights: ClassWeights,
     smooth: float = DICE_SMOOTH,
     gamma: float = FOCAL_GAMMA,
+    *,
+    dice_weight: float = 0.5,
+    deep_supervision: bool = True,
+    extra_loss: str | None = None,
+    extra_weight: float = 0.0,
 ) -> tuple[Tensor, dict[str, float]]:
     """Deep-supervised Dice + Focal training objective.
 
@@ -185,18 +220,58 @@ def dice_focal_loss(
     """
     targets = aggregate_targets(masks, labels, num_classes).float().to(main_logits.device)
     weight_tensor = weights.as_tensor(num_classes, main_logits.device)
-    main_scale = level_loss(main_logits, targets, weight_tensor, smooth=smooth, gamma=gamma)
-    total = DEEP_SUPERVISION_WEIGHTS[0] * main_scale
+    ignore = labels == PIXEL_IGNORE_INDEX
+    valid = None
+    if ignore.any():
+        valid = ~((masks.bool() & ignore[..., None, None]).any(1)).to(main_logits.device)
+
+    def validity_at(logits: Tensor) -> Tensor | None:
+        if valid is None:
+            return None
+        return resize_targets_nearest(valid[:, None].float(), (logits.shape[-2], logits.shape[-1]))[
+            :, 0
+        ].bool()
+
+    main_scale = level_loss(
+        main_logits,
+        targets,
+        weight_tensor,
+        smooth=smooth,
+        gamma=gamma,
+        dice_weight=dice_weight,
+        valid=valid,
+    )
+    total = DEEP_SUPERVISION_WEIGHTS[0] * main_scale if deep_supervision else main_scale
     parts: dict[str, float] = {"main": float(main_scale.item())}
 
-    if aux1_logits is not None:
+    if deep_supervision and aux1_logits is not None:
         t1 = resize_targets_nearest(targets, (int(aux1_logits.shape[2]), int(aux1_logits.shape[3])))
-        a1 = level_loss(aux1_logits, t1, weight_tensor, smooth=smooth, gamma=gamma)
+        a1 = level_loss(
+            aux1_logits,
+            t1,
+            weight_tensor,
+            smooth=smooth,
+            gamma=gamma,
+            dice_weight=dice_weight,
+            valid=validity_at(aux1_logits),
+        )
         total = total + DEEP_SUPERVISION_WEIGHTS[1] * a1
         parts["aux1"] = float(a1.item())
-    if aux2_logits is not None:
+    if deep_supervision and aux2_logits is not None:
         t2 = resize_targets_nearest(targets, (int(aux2_logits.shape[2]), int(aux2_logits.shape[3])))
-        a2 = level_loss(aux2_logits, t2, weight_tensor, smooth=smooth, gamma=gamma)
+        a2 = level_loss(
+            aux2_logits,
+            t2,
+            weight_tensor,
+            smooth=smooth,
+            gamma=gamma,
+            dice_weight=dice_weight,
+            valid=validity_at(aux2_logits),
+        )
         total = total + DEEP_SUPERVISION_WEIGHTS[2] * a2
         parts["aux2"] = float(a2.item())
+    if extra_loss is not None and extra_weight > 0:
+        extra = auxiliary_objective(main_logits, targets.argmax(1), valid, extra_loss)
+        total = total + extra_weight * extra
+        parts[extra_loss] = float(extra.item())
     return total, parts

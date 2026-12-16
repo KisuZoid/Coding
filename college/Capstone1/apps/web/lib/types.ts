@@ -12,11 +12,11 @@ export interface HealthResponse {
 export interface ModelInfo {
   model_id: string;
   label: string;
-  family: "baseline" | "hybrid";
+  family: "baseline" | "hybrid" | "segformer";
   architecture: string;
   seed: number;
   configured_epochs: number;
-  status: "CONTROLLED" | "EXPLORATORY";
+  status: "CONTROLLED" | "EXPLORATORY" | "NOT_TRAINED";
   controlled: boolean;
   available: boolean;
   checkpoint: string;

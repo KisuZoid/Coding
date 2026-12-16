@@ -1,0 +1,46 @@
+{
+  "dataset_version": "cardd_v2",
+  "evidence": "REAL GROUND TRUTH",
+  "source": "CarDD_COCO",
+  "image_root": "../CarDD_COCO",
+  "changes": {
+    "train_area_metadata_corrections": [
+      691,
+      996,
+      1292,
+      1527,
+      2258,
+      2341,
+      2613,
+      2967,
+      3071,
+      3153,
+      3185,
+      3766,
+      3804,
+      4146,
+      4392,
+      4515,
+      4764,
+      5075,
+      5100,
+      5222,
+      5642,
+      5810,
+      5945,
+      6044,
+      6162
+    ]
+  },
+  "external_datasets": [],
+  "split_counts": {
+    "train2017": 2816,
+    "val2017": 810,
+    "test2017": 374
+  },
+  "annotation_sha256": {
+    "train2017": "fb7beff97972850d70dc3346ccacdea62d2450fa42c181af8183374f1b7c57c1",
+    "val2017": "25d445e2da4d86a14390d419d8147a1ace97f8f71f2e37cd2e7c6be79398a8d2",
+    "test2017": "130cde81a32820cd83091e78bdbce236753c7675306da004b88bf54bad130a71"
+  }
+}

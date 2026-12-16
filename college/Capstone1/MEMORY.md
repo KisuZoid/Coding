@@ -179,3 +179,60 @@ responsive specs asserted as visible on every viewport.
 - Do not claim superiority from the current two-seed values.
 - Do not commit secrets, checkpoints, datasets, or ignored experiment files.
 - Archive superseded material with provenance; do not silently delete it.
+
+## Capstone2 — 2026-12-14 — SegFormer-B1
+
+- ADR 0016 records both five-epoch feasibility probes on the 4 GB RTX 3050 Laptop. At 512×512, batch four and AMP, measured device peaks were 1,592 MiB (B0) and 2,346 MiB (B1). Local smoke subsets comprised eight train and four validation images. The official test images were excluded.
+- Training accepts `--model segformer` and writes `segformer_b1`. Evaluation and inference reconstruct that exact variant. The sixth catalogue entry, `c2_segformer_b1_seed42`, is pending and unavailable for inspection. The default is `final60_hybrid_seed42`.
+- The offline zip includes original, hash-verified pretrained weights for all three arms. An isolated, network-blocked load matched all 192 B1 encoder tensors and produced seven full-resolution logits. The segmentation and deep-supervision heads initialize for each seed. Existing transformers 5.9.0 supplied the model.
+- Fixed EMA checkpoint serialization for future runs and retained legacy resume compatibility. Local smoke runs skip the registry. The five Capstone1 checkpoints matched their preflight SHA-256 hashes.
+- The tracked CarDD class-statistics cache contains old sampling weights rejected by the existing trainer. The bundle derives a fresh cache from the official train split on first use. The tracked cache retains its original contents.
+- Baseline tooling note: the two Ruff commands in CLAUDE.md mention a missing root conftest.py. The actual source trees pass. `tests/conftest (2).py` is an unused path bootstrap that points to the tests directory. Separate cleanup is recommended. No packages installed during this task.
+
+## Capstone2 — 2026-12-14 — optional fine-tuning sweep
+
+- The Colab training archive includes `ml/training/colab_sweep.py`. ADR 0017 specifies five independent SegFormer-B1 trials using seed 42, a shared 512-image CarDD training subset and four epochs each. Validation uses the full official validation split at 512×512 throughout.
+- The four exploratory changes are lower backbone/head peak learning rates, higher AdamW decay, a different Dice/Focal mix at all three supervision levels, and 384×384 training inputs. The reference mix and training size are 0.50/0.50 and 512×512.
+- Trial configs and run records identify the sweep, trial, actual loss settings, effective data and optimizer settings, and source revision. Results use separate labels and exploratory registry entries. The trainer writes JSON through a temporary file so completed records survive interrupted writes.
+- Local work covered configuration, loader and loss tests, packaging, lint and type checks. No local sweep trial, measured tuning score or new dependency was produced.
+
+## Capstone2 — 2026-12-14 — continuation session (phase-gated)
+
+- Pre-flight/gates (verified): branch `capstone2`, tag `capstone1-final`; OpenCV 4.13.0 in `ai` env; 5 Capstone1 checkpoint SHA-256s recorded in `/tmp/c1_checksums_before.txt` and unchanged after work. Gates: ruff PASS, ruff format PASS, mypy PASS (96 files), pytest PASS (`177 passed, 1 skipped, 11 warnings`).
+- Phase 1 fixes landed: `docs/review/segformer_offline_load.json` proves offline MiT-B1 load missing/unexpected/mismatched=0 (192 encoder tensors, hash recorded; B0 not packaged). `ml/training/colab_sweep.py` rejects incomplete/interrupted trials (needs complete record + loadable checkpoint). `ml/training/class_stats.py` never overwrites tracked Capstone1 cache; derived cache goes to `ml/datasets/reports/capstone2/<split>_class_stats.json`. Tests added for all three.
+- ADR 0018 records: tracked `train2017_class_stats.json` foreground weights match all 5 Capstone1 run records, but sampling weights are invalid for current validator (min -0.2030484838127009, max 3.0, 2382 < 1.0; requires finite [1.0,3.0]); roboflow is research-only/local-download only, not runtime/CI dep.
+- Phase 2 checklist: `docs/review/STATUS_CHECKLIST.md` (compare_runs.py missing; ablations missing; small-damage only in evaluation_summary.json; no fresh 5-epoch Capstone2 smoke matrix; B0 not packaged).
+- Phase 3 audit (STOP gate): audited `datasets/external/ai_proyect_car_damages_seg`, `car_damage_1`, `car_damage_2`; wrote per-dataset `audit.json`, contact sheets, `audit_summary.json` under `ml/datasets/reports/capstone2/`. Recommendation: reject all for controlled `cardd_v2` now. ai_proyect has 323 CarDD near-dups incl 13 val/test leaks + mixed classes/augmentation artifacts; car_damage_1 is BY-NC-SA + coarse labels; car_damage_2 has 2444 missing masks/bboxes + opaque labels. No dataset admitted; no cardd_v2 built; no labels remapped.
+- UNVERIFIED: visual semantic QA beyond contact sheets/heuristics; embedding near-dup not run; full cross-dataset near-dup not completed; licence compatibility beyond README.
+- Phase 4 (no admission): built local CarDD-only `datasets/cardd_v2/` control (gitignored; val/test identical to CarDD; manifest excludes all 3 external datasets). Added `ml/datasets/dataset_paths.py` and `--dataset` support in train/eval (records `dataset_version`). No external images/labels merged.
+- Phase 5 (smoke-only): added `ml/evaluation/compare_runs.py` and additive eval-metric mirroring into `run_record.json` on evaluation. Ran 5-epoch CarDD-only smokes (batch 4, grad accum 1, AMP/CUDA, 16/8 subset, seed 42) for baseline/hybrid/SegFormer in gitignored `smoke_c2_phase5_*` dirs; not registered. EXPLORATORY only.
+- Phase 6 partial: Colab guide + package manifest updated; ruff/mypy/pytest PASS (`181 passed, 1 skipped`); 5 Capstone1 checkpoint SHA-256s unchanged. Still blocked on explicit external-dataset admission for real augmented cardd_v2.
+
+## Capstone2 — 2026-12-16 — pre-Colab completion
+
+- ADRs 0019–0021 define curated CarDD v2, the one-factor ablation plan and the controlled and improved arms. Curation changes area metadata only. The 810 validation and 374 test annotations are byte-identical. The optional external arm contains 558 deduplicated weak-label images and is kept separate.
+- Weight audit confirmed strict ResNet34 initialization, effective historical foreground weights and all five saved best-epoch/validation records. The unused ResNet classifier is frozen. Optional ImageNet normalization is tracked across training, evaluation and inference.
+- Training computes best-checkpoint small-damage validation metrics, records augmentation and sampling, and saves checkpoints atomically with resume history and RNG state. Evaluation defaults to validation. The SegFormer entry requires its checkpoint and matching full controlled run record.
+- The Colab guide defines a validation-only selection rule for one final test checkpoint. Local outputs in smoke directories are feasibility checks. Colab experiments and final results await the user.
+
+## Capstone2 — 2026-12-16 — validation-only accuracy study
+
+- Checkpoint audit found EMA versus raw serialized weights are distinct for all five Capstone1 archives. Applying their saved EMA shadows recovers every recorded score within 0.00005.
+- H42 flip and multiscale replay pass the two-half threshold on raw served weights. The all-four ensemble also passes as exploratory evaluation. The three tuned decision-rule families stay within noise. ADR 0022 proposes foreground reliability metrics. ADR 0023 records the evaluation-only adoptees.
+- The training audit records actual 1:3 peak encoder/head LR, CarDD train p25 area 3,013.5 px, and uneven exposure from the audited sampler. The ignore footprint regression, AMP loss audit, copy-paste and optional objective flags are covered, and Colab contains one-factor arms. Test-split data was excluded from local analysis and gates.
+
+## Capstone2 — 2026-12-16 — default hybrid EMA TTA
+
+- Plain H42 EMA reproduced the earlier per-image confusion matrices exactly. The pooled change was +0.0138 for multiscale and +0.0081 for horizontal flip. Only multiscale passed both validation halves. The replay used the original folds, paired bootstrap and checkpoint buffers. [Replay evidence](docs/review/default_hybrid_ema_tta.md)
+
+## Capstone2 — EMA multiscale CLI
+
+- `python -m ml.evaluation.evaluate_run --dataset cardd --run-dir final60_hybrid_seed42 --split val2017 --amp --ema-multi-scale-tta` replays the verified default hybrid with its restored EMA weights and six TTA views. The result is written to `ml/experiments/analysis_final60_hybrid_seed42_ema_multiscale/evaluation_summary.json`. The production inference path is separate.
+
+## Capstone2 — All-four restored EMA replay
+
+- Equal softmax averaging of all four controlled EMA shadows reached 0.6908 validation foreground mIoU, 0.0763 foreground ECE and 64.7 ms/image. It passed both halves against plain EMA (+0.0206 pooled). Its gain versus EMA multiscale was within noise (+0.0067 pooled, 95% CI −0.0016 to +0.0156). [Replay evidence](docs/review/all_four_ema_ensemble.md)
+
+## Capstone2 — All-four EMA evaluation CLI
+
+- `--ema-all-four-ensemble` averages the four verified checkpoints’ single-view probabilities after restoring each EMA shadow. The validation summary lives under `ml/experiments/analysis_all_four_ema_ensemble/` and records the prior within-noise comparison with EMA multiscale.
