@@ -36,6 +36,7 @@ from apps.api.storage import (
     resolve_database_path,
 )
 from ml.inference.engine import SegmentationEngine
+from ml.inference.errors import ModelLoadError
 
 logger = logging.getLogger(__name__)
 
@@ -138,14 +139,18 @@ class Container:
         return self.settings.model_id or DEFAULT_MODEL_ID
 
     def model_id_for_session(self, requested: str | None = None) -> str:
-        if requested is not None:
-            if requested == LEGACY_MODEL_ID:
-                return requested
-            get_model_spec(requested)
-            return requested
-        if self.settings.model_path is not None and self.settings.model_id is None:
+        if (
+            requested is None
+            and self.settings.model_path is not None
+            and self.settings.model_id is None
+        ):
             return LEGACY_MODEL_ID
-        return self.default_model_id()
+        selected = requested if requested is not None else self.default_model_id()
+        if selected != LEGACY_MODEL_ID:
+            spec = get_model_spec(selected)
+            if spec.status == "NOT_TRAINED" and not spec.available:
+                raise ModelLoadError(f"{selected} has no trained catalogue release")
+        return selected
 
     def model_infos(self) -> list[dict[str, Any]]:
         return public_model_infos()
@@ -217,7 +222,7 @@ class Container:
         )
 
     def engine(self, model_id: str | None = None) -> SegmentationEngine:
-        selected = model_id or self.model_id_for_session()
+        selected = self.model_id_for_session(model_id)
         if self._engine is not None:
             metadata = getattr(self._engine, "metadata", None)
             if metadata is None or getattr(metadata, "model_id", None) in {None, selected}:

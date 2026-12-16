@@ -103,6 +103,8 @@ def create_session(
         _raise(problem(404, APIErrorCode.MODEL_NOT_FOUND, "model not found"))
     try:
         model_id = c.model_id_for_session(requested)
+    except ModelLoadError as exc:
+        _raise(problem(409, APIErrorCode.MODEL_UNAVAILABLE, str(exc)))
     except UnknownModelError:
         _raise(problem(404, APIErrorCode.MODEL_NOT_FOUND, "model not found"))
     session_id = uuid.uuid4().hex
@@ -132,6 +134,8 @@ def select_model(
         _raise(problem(404, APIErrorCode.MODEL_NOT_FOUND, "model not found"))
     try:
         model_id = c.model_id_for_session(body.model_id)
+    except ModelLoadError as exc:
+        _raise(problem(409, APIErrorCode.MODEL_UNAVAILABLE, str(exc)))
     except UnknownModelError:
         _raise(problem(404, APIErrorCode.MODEL_NOT_FOUND, "model not found"))
     state = _load_state(c, session_id)

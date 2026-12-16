@@ -7,8 +7,9 @@ Supports the controlled comparison required by
     --model hybrid    -> HybridSegmentation (ResNet34 + bottleneck Transformer
                                              + additive fusion + same decoder)
 
-Both architectures run through the *same* pipeline and differ only in the
-Transformer/fusion component:
+    --model segformer  -> SegFormer-B1 (ImageNet MiT + MLP decoder)
+
+All three architectures use the same training pipeline:
 
     dataset -> dataloader -> Dice+Focal loss -> AdamW (2 LR groups)
     -> 5-epoch warmup + cosine decay -> EMA -> validation -> checkpoint
@@ -49,9 +50,10 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator, Sized
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 import torch
@@ -61,6 +63,12 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from ml.datasets.dataset_paths import (  # noqa: E402
+    dataset_manifest_hash,
+    dataset_version,
+    resolve_data_root,
+)
+from ml.evaluation.evaluate_run import evaluate_split, predict_logits  # noqa: E402
 from ml.evaluation.metrics import (  # noqa: E402
     confusion_matrix,
     mean_dice,
@@ -68,17 +76,32 @@ from ml.evaluation.metrics import (  # noqa: E402
     per_class_dice,
     per_class_iou,
 )
+from ml.evaluation.small_damage import (  # noqa: E402
+    SmallDamageSlice,
+    area_quantile,
+    instance_areas_by_image_id,
+)
 from ml.models.cardd_hybrid import CarddHybrid  # noqa: E402
 from ml.models.cardd_unet import CarddUNet  # noqa: E402
 from ml.models.hybrid_segmentation import HybridSegmentation  # noqa: E402
 from ml.models.resnet34_unet import ResNet34UNet  # noqa: E402
+from ml.models.segformer import MIT_B1_WEIGHTS, SEGFORMER_ARCH, SegFormerB1  # noqa: E402
 from ml.training.cardd_dataset import (  # noqa: E402
+    TARGET_SIZE,
     CarddInstanceSegDataset,
     collate_seg,
 )
 from ml.training.class_stats import get_train_class_stats  # noqa: E402
+from ml.training.data_policy import (  # noqa: E402
+    COPY_PASTE_CLASSES,
+    IMPROVED_AUGMENTATION,
+    SMALL_DAMAGE_SAMPLING_BONUS,
+)
 from ml.training.ema import EMA  # noqa: E402
 from ml.training.loss import (  # noqa: E402
+    DEEP_SUPERVISION_WEIGHTS,
+    DICE_SMOOTH,
+    FOCAL_GAMMA,
     ClassWeights,
     aggregate_targets,
     dice_focal_loss,
@@ -92,6 +115,7 @@ class TrainingConfig:
     """Reproducible experiment settings (recorded verbatim per run)."""
 
     data_root: str
+    dataset: str | None = None
     split: str = "train2017"
     model_arch: str = "hybrid_segmentation"
     epochs: int = 60
@@ -100,6 +124,7 @@ class TrainingConfig:
     base: int = 0
     lr_backbone: float = 1e-4
     lr_head: float = 3e-4
+    encoder_to_head_lr_ratio: float = field(init=False)
     weight_decay: float = 1e-4
     warmup_epochs: int = 5
     min_lr: float = 1e-6
@@ -117,6 +142,40 @@ class TrainingConfig:
     num_workers: int = 0
     experiment_label: str = "research"
     resume: Path | None = None
+    train_size: int = TARGET_SIZE
+    dice_weight: float = 0.5
+    strong_augmentation: bool = False
+    small_damage_sampling: bool = False
+    uniform_class_weights: bool = False
+    deep_supervision: bool = True
+    use_ema: bool = True
+    flip_tta: bool = False
+    imagenet_normalize: bool = False
+    copy_paste_probability: float = 0.0
+    extra_loss: str | None = None
+    extra_loss_weight: float = 0.1
+    sweep_id: str | None = None
+    sweep_trial: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.lr_head <= 0 or self.lr_backbone <= 0:
+            raise ValueError("Learning rates must be positive")
+        self.encoder_to_head_lr_ratio = self.lr_backbone / self.lr_head
+        if (
+            self.extra_loss not in {None, "boundary", "lovasz"}
+            or not 0 <= self.extra_loss_weight <= 1
+        ):
+            raise ValueError("Choose one supported additional loss with weight in [0, 1]")
+        if not 0 <= self.copy_paste_probability <= 1:
+            raise ValueError("Copy-paste probability must be in [0, 1]")
+        if not 0.0 <= self.dice_weight <= 1.0:
+            raise ValueError("dice_weight must be a finite fraction between 0 and 1")
+        if self.train_size < 32 or self.train_size % 32:
+            raise ValueError("train_size must be a positive multiple of 32")
+        if self.strong_augmentation and not self.augment_train:
+            raise ValueError("Strong augmentation requires training augmentation")
+        if self.small_damage_sampling and not self.class_sampling:
+            raise ValueError("Small-damage sampling requires sampling to be enabled")
 
 
 class WarmupCosineLR:
@@ -130,7 +189,7 @@ class WarmupCosineLR:
         self, optimizer: torch.optim.Optimizer, warmup_epochs: int, total_epochs: int, min_lr: float
     ) -> None:
         self.optimizer = optimizer
-        self.warmup_epochs = max(1, warmup_epochs)
+        self.warmup_epochs = max(0, warmup_epochs)
         self.total_epochs = max(self.warmup_epochs + 1, total_epochs)
         self.min_lr = max(0.0, min_lr)
         self._peak_lrs = [float(group["lr"]) for group in optimizer.param_groups]
@@ -167,6 +226,9 @@ def build_model(
         return HybridSegmentation(
             num_classes=num_classes, pretrained=pretrained, weights_path=pretrained_path
         )
+    if arch_l in {"segformer", SEGFORMER_ARCH}:
+        weights = Path(pretrained_path) if pretrained_path else MIT_B1_WEIGHTS
+        return SegFormerB1(num_classes, weights_path=weights if pretrained else None)
     if arch_l == "cardd_unet":
         return CarddUNet(num_classes=num_classes, base=base)
     if arch_l == "cardd_hybrid":
@@ -175,6 +237,9 @@ def build_model(
 
 
 def git_revision() -> str:
+    bundle_revision = _REPO_ROOT / "SOURCE_REVISION"
+    if bundle_revision.is_file():
+        return bundle_revision.read_text(encoding="utf-8").strip()
     try:
         return (
             subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True)
@@ -245,17 +310,27 @@ def make_train_loader(
     data_root: Path,
     config: TrainingConfig,
     sampler_weights: list[float] | None,
+    small_image_ids: set[int] | None = None,
 ) -> torch.utils.data.DataLoader[Any]:
     ds = CarddInstanceSegDataset(
         data_root,
         split="train2017",
+        target_size=config.train_size,
         limit=config.train_limit,
         seed=config.seed,
         augment=config.augment_train,
+        augmentation_policy=IMPROVED_AUGMENTATION if config.strong_augmentation else None,
+        copy_paste_probability=config.copy_paste_probability,
     )
     sampler: torch.utils.data.Sampler[int] | None = None
     shuffle = True
-    if sampler_weights is not None and config.train_limit is None:
+    if small_image_ids is not None:
+        existing = sampler_weights or [1.0] * len(ds)
+        sampler_weights = [
+            weight * (1 + SMALL_DAMAGE_SAMPLING_BONUS if image_id in small_image_ids else 1.0)
+            for (image_id, _), weight in zip(ds.image_keys(), existing, strict=True)
+        ]
+    if sampler_weights is not None:
         sampler = torch.utils.data.WeightedRandomSampler(
             sampler_weights, num_samples=len(ds), replacement=True
         )
@@ -295,6 +370,7 @@ def train_epoch(
     num_classes: int,
     weights: ClassWeights,
     config: TrainingConfig,
+    extra_weight: float = 0.0,
 ) -> dict[str, float]:
     """One training epoch over the loader (mixed precision + accumulation)."""
     model.train()
@@ -307,7 +383,8 @@ def train_epoch(
         else:
             optimizer.step()
         optimizer.zero_grad(set_to_none=True)
-        ema.update(model)
+        if config.use_ema:
+            ema.update(model)
 
     totals: dict[str, float] = {}
     count = 0
@@ -332,6 +409,10 @@ def train_epoch(
                 labels,
                 num_classes,
                 weights,
+                dice_weight=config.dice_weight,
+                deep_supervision=config.deep_supervision,
+                extra_loss=config.extra_loss,
+                extra_weight=extra_weight,
             )
             loss = loss / float(config.grad_accum)
         t1 = time.perf_counter()
@@ -361,6 +442,9 @@ def train_epoch(
     stats["aux2_loss"] = totals.get("aux2", 0.0) / max(count, 1)
     stats["fwd_secs"] = fwd_ms
     stats["bwd_secs"] = bwd_ms
+    if config.extra_loss is not None:
+        stats[config.extra_loss + "_loss"] = totals.get(config.extra_loss, 0.0) / max(count, 1)
+        stats["extra_weight"] = extra_weight
     return stats
 
 
@@ -370,6 +454,7 @@ def evaluate(
     model: nn.Module,
     device: torch.device,
     num_classes: int,
+    flip_tta: bool = False,
 ) -> dict[str, Any]:
     """Validation under the EMA weights: per-class + foreground metrics."""
     model.eval()
@@ -380,7 +465,7 @@ def evaluate(
         masks = batch["masks"].to(device)
         labels = batch["labels"].to(device)
         targets = aggregate_targets(masks, labels, num_classes)
-        main_logits, _, _ = forward_outputs(model, images)
+        main_logits = predict_logits(model, images, flip_tta)
         pred_classes = main_logits.argmax(dim=1)
         target_classes = targets.argmax(dim=1)
         conf += confusion_matrix(pred_classes, target_classes, num_classes).to(device).long()
@@ -415,47 +500,76 @@ def save_checkpoint(
     scaler: Any = None,
     best_epoch: int = -1,
     epochs_since_improvement: int = 0,
+    epochs_detail: list[dict[str, Any]] | None = None,
 ) -> None:
     """Save the artefact using the EMA weights (engine-compatible contract)."""
-    ema.apply_shadow(model)
-    ema_state = model.state_dict()
-    ema.restore(model)
+    # state_dict() aliases live parameters. Use independent EMA tensors for inference
+    # and retain the optimizer-matched raw parameters for resuming training.
+    raw_state = model.state_dict()
+    ema_state = ema.state_dict()
     path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(
-        {
-            "model_state": ema_state,
-            "model_arch": config.model_arch,
-            "base": config.base,
-            "epoch": epoch,
-            "best_val_fg_miou": best_val_fg_miou,
-            "best_epoch": best_epoch,
-            "epochs_since_improvement": epochs_since_improvement,
-            "val": val,
-            "ema_state": ema.state_dict(),
-            "optimizer_state": optimizer.state_dict(),
-            "scaler_state": scaler.state_dict() if scaler is not None else None,
-            "config": {k: str(v) if isinstance(v, Path) else v for k, v in asdict(config).items()},
-            "class_weights": class_weights,
-            "git_revision": git_revision(),
-        },
-        path,
-    )
+    payload = {
+        "model_state": {**raw_state, **ema_state["shadow"]} if config.use_ema else raw_state,
+        "training_model_state": raw_state,
+        "model_arch": config.model_arch,
+        "base": config.base,
+        "epoch": epoch,
+        "best_val_fg_miou": best_val_fg_miou,
+        "best_epoch": best_epoch,
+        "epochs_since_improvement": epochs_since_improvement,
+        "val": val,
+        "ema_state": ema_state,
+        "optimizer_state": optimizer.state_dict(),
+        "scaler_state": scaler.state_dict() if scaler is not None else None,
+        "config": {k: str(v) if isinstance(v, Path) else v for k, v in asdict(config).items()},
+        "class_weights": class_weights,
+        "git_revision": git_revision(),
+        "epochs_detail": epochs_detail or [],
+        "rng_cpu": torch.get_rng_state(),
+        "rng_cuda": torch.cuda.get_rng_state() if next(model.parameters()).is_cuda else None,
+    }
+    with TemporaryDirectory(dir=path.parent) as staging:
+        temporary = Path(staging) / path.name
+        torch.save(payload, temporary)
+        temporary.replace(path)
 
 
-def append_registry(registry_path: Path, entry: dict[str, Any]) -> None:
-    """Append one run entry to the experiment registry (git-ignored)."""
-    registry_path.parent.mkdir(parents=True, exist_ok=True)
+def atomic_json_write(path: Path, payload: object) -> None:
+    """Atomically write JSON so disconnects do not leave partial records."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent) as staging:
+        temporary = Path(staging) / path.name
+        temporary.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+        temporary.replace(path)
+
+
+def _write_json(path: Path, payload: object) -> None:
+    atomic_json_write(path, payload)
+
+
+def register_result(registry_path: Path, record: dict[str, Any]) -> None:
+    label = record["config"]["experiment_label"]
+    if label.startswith("smoke_"):
+        return
     data = json.loads(registry_path.read_text(encoding="utf-8")) if registry_path.exists() else []
-    data = [*data, entry]
-    registry_path.write_text(
-        json.dumps(data, indent=2, default=str),
-        encoding="utf-8",
-    )
+    if any(previous.get("experiment_id") == record["experiment_id"] for previous in data):
+        return
+    entry = {
+        key: record[key]
+        for key in ("experiment_id", "config", "best_val_foreground_miou", "git_revision")
+    }
+    if label.startswith("c2_"):
+        entry["project"] = "Capstone2"
+    if "status" in record:
+        entry["status"] = record["status"]
+    atomic_json_write(registry_path, [*data, entry])
 
 
 def parse_args() -> TrainingConfig:
-    parser = argparse.ArgumentParser(description="Baseline-vs-hybrid segmentation training.")
-    parser.add_argument("--data-root", required=True, type=Path)
+    parser = argparse.ArgumentParser(description="CarDD segmentation training.")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--data-root", type=Path, default=None)
+    group.add_argument("--dataset", type=str, default=None, choices=["cardd", "cardd_v2"])
     parser.add_argument(
         "--label",
         default="research",
@@ -476,6 +590,8 @@ def parse_args() -> TrainingConfig:
             "resnet34_unet",
             "hybrid",
             "hybrid_segmentation",
+            "segformer",
+            SEGFORMER_ARCH,
             "cardd_unet",
             "cardd_hybrid",
         ],
@@ -492,6 +608,12 @@ def parse_args() -> TrainingConfig:
         default=None,
         help="legacy alias: sets both LR groups to this value",
     )
+    parser.add_argument(
+        "--train-size", type=int, default=TARGET_SIZE, help="square training input in pixels"
+    )
+    parser.add_argument(
+        "--dice-weight", type=float, default=0.5, help="Dice fraction; Focal uses the remainder"
+    )
     parser.add_argument("--weight-decay", type=float, default=1e-4)
     parser.add_argument("--warmup-epochs", type=int, default=5)
     parser.add_argument("--min-lr", type=float, default=1e-6)
@@ -507,6 +629,16 @@ def parse_args() -> TrainingConfig:
     parser.add_argument("--checkpoint-every", type=int, default=5)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--num-workers", type=int, default=0)
+    parser.add_argument("--strong-augmentation", action="store_true")
+    parser.add_argument("--small-damage-sampling", action="store_true")
+    parser.add_argument("--uniform-class-weights", action="store_true")
+    parser.add_argument("--no-deep-supervision", action="store_true")
+    parser.add_argument("--no-ema", action="store_true")
+    parser.add_argument("--flip-tta", action="store_true")
+    parser.add_argument("--imagenet-normalize", action="store_true")
+    parser.add_argument("--copy-paste-probability", type=float, default=0.0)
+    parser.add_argument("--extra-loss", choices=["lovasz", "boundary"])
+    parser.add_argument("--extra-loss-weight", type=float, default=0.1)
     args = parser.parse_args()
 
     lr_backbone = args.lr_backbone
@@ -515,9 +647,11 @@ def parse_args() -> TrainingConfig:
         lr_backbone = args.lr
         lr_head = args.lr
 
+    data_root = resolve_data_root(str(args.data_root) if args.data_root else None, args.dataset)
     return TrainingConfig(
-        data_root=str(args.data_root),
-        model_arch=args.model,
+        data_root=str(data_root),
+        dataset=args.dataset,
+        model_arch=SEGFORMER_ARCH if args.model == "segformer" else args.model,
         epochs=args.epochs,
         batch_size=args.batch_size,
         grad_accum=args.grad_accum,
@@ -525,6 +659,8 @@ def parse_args() -> TrainingConfig:
         lr_backbone=lr_backbone,
         lr_head=lr_head,
         weight_decay=args.weight_decay,
+        train_size=args.train_size,
+        dice_weight=args.dice_weight,
         warmup_epochs=args.warmup_epochs,
         min_lr=args.min_lr,
         patience=args.patience,
@@ -541,13 +677,23 @@ def parse_args() -> TrainingConfig:
         num_workers=args.num_workers,
         experiment_label=args.label,
         resume=args.resume,
+        strong_augmentation=args.strong_augmentation,
+        small_damage_sampling=args.small_damage_sampling,
+        uniform_class_weights=args.uniform_class_weights,
+        deep_supervision=not args.no_deep_supervision,
+        use_ema=not args.no_ema,
+        flip_tta=args.flip_tta,
+        imagenet_normalize=args.imagenet_normalize,
+        copy_paste_probability=args.copy_paste_probability,
+        extra_loss=args.extra_loss,
+        extra_loss_weight=args.extra_loss_weight,
     )
 
 
-def main() -> None:
-    config = parse_args()
+def run_training(config: TrainingConfig) -> None:
     seed_all(config.seed)
     data_root = Path(config.data_root)
+    dataset_name = dataset_version(data_root)
     use_cuda = torch.cuda.is_available()
     device = torch.device("cuda" if use_cuda else "cpu")
     scaler: Any = torch.amp.GradScaler("cuda", enabled=True) if use_cuda else None  # type: ignore[attr-defined]
@@ -562,8 +708,28 @@ def main() -> None:
         config.pretrained_path,
     ).to(device)
 
-    stats = get_train_class_stats(data_root, config.split)
-    weights = ClassWeights(foreground=stats.foreground_weights, background=stats.background_weight)
+    if isinstance(model, ResNet34UNet | HybridSegmentation):
+        model.encoder.imagenet_normalize = config.imagenet_normalize
+    if config.uniform_class_weights:
+        foreground_weights = dict.fromkeys(range(1, num_classes), 1.0)
+        weights = ClassWeights(foreground=foreground_weights, background=1.0)
+    else:
+        weights = ClassWeights(foreground={}, background=0.1)
+    if config.class_sampling or not config.uniform_class_weights:
+        stats = get_train_class_stats(data_root, config.split)
+        if not config.uniform_class_weights:
+            weights = ClassWeights(
+                foreground=stats.foreground_weights, background=stats.background_weight
+            )
+    train_areas = instance_areas_by_image_id(data_root, config.split)
+    small_threshold = area_quantile(0.25, train_areas)
+    small_image_ids = None
+    if config.small_damage_sampling:
+        small_image_ids = {
+            image_id
+            for image_id, areas in train_areas.items()
+            if any(0 < a < small_threshold for a in areas)
+        }
     sampler_weights: list[float] | None
     if config.class_sampling and config.train_limit is None:
         sampler_weights = stats.sampling_weights
@@ -580,7 +746,7 @@ def main() -> None:
         min_lr=config.min_lr,
     )
     ema = EMA(model, decay=config.ema_decay)
-    train_loader = make_train_loader(data_root, config, sampler_weights)
+    train_loader = make_train_loader(data_root, config, sampler_weights, small_image_ids)
     val_loader = make_val_loader(data_root, config)
 
     n_params = sum(p.numel() for p in model.parameters())
@@ -590,9 +756,7 @@ def main() -> None:
         f"val={len(cast(Sized, val_loader.dataset))} "
         f"effective_batch={config.batch_size * config.grad_accum}"
     )
-    print(
-        f"foreground weights={ {cid: round(v, 3) for cid, v in stats.foreground_weights.items()} }"
-    )
+    print(f"foreground weights={ {cid: round(v, 3) for cid, v in weights.foreground.items()} }")
 
     out_dir = _REPO_ROOT / "ml" / "experiments" / config.experiment_label
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -622,6 +786,26 @@ def main() -> None:
             )
 
         checkpoint_config = checkpoint.get("config", {})
+        for key in (
+            "train_size",
+            "dice_weight",
+            "lr_backbone",
+            "lr_head",
+            "weight_decay",
+            "seed",
+            "strong_augmentation",
+            "small_damage_sampling",
+            "uniform_class_weights",
+            "deep_supervision",
+            "use_ema",
+            "flip_tta",
+            "imagenet_normalize",
+            "copy_paste_probability",
+            "extra_loss",
+            "extra_loss_weight",
+        ):
+            if key in checkpoint_config and checkpoint_config[key] != getattr(config, key):
+                raise ValueError(f"Resume requires the original {key}")
         checkpoint_epochs = int(checkpoint_config.get("epochs", config.epochs))
 
         if checkpoint_epochs != config.epochs:
@@ -631,13 +815,18 @@ def main() -> None:
                 "Use the same total epoch count when resuming."
             )
 
-        model.load_state_dict(checkpoint["model_state"])
+        model.load_state_dict(checkpoint.get("training_model_state", checkpoint["model_state"]))
         ema.load_state_dict(checkpoint["ema_state"])
         optimizer.load_state_dict(checkpoint["optimizer_state"])
 
         if scaler is not None and checkpoint.get("scaler_state") is not None:
             scaler.load_state_dict(checkpoint["scaler_state"])
 
+        epochs_detail = checkpoint.get("epochs_detail", [])
+        if checkpoint.get("rng_cpu") is not None:
+            torch.set_rng_state(checkpoint["rng_cpu"].cpu())
+        if use_cuda and checkpoint.get("rng_cuda") is not None:
+            torch.cuda.set_rng_state(checkpoint["rng_cuda"].cpu())
         start_epoch = int(checkpoint["epoch"]) + 1
         best_miou = float(checkpoint.get("best_val_fg_miou", -1.0))
         best_epoch = int(checkpoint.get("best_epoch", checkpoint["epoch"]))
@@ -661,6 +850,9 @@ def main() -> None:
         scheduler.step(epoch)
         epoch_start = time.perf_counter()
 
+        weight = config.extra_loss_weight
+        if config.extra_loss == "boundary":
+            weight *= min(1.0, max(0, epoch - config.warmup_epochs + 1) / 5)
         tr = train_epoch(
             train_loader,
             model,
@@ -671,14 +863,29 @@ def main() -> None:
             num_classes,
             weights,
             config,
+            weight if config.extra_loss is not None else 0.0,
         )
 
-        ema.apply_shadow(model)
-        val = evaluate(val_loader, model, device, num_classes)
-        ema.restore(model)
+        if not math.isfinite(tr["total_loss"]):
+            raise ValueError(f"Non-finite training loss at epoch {epoch}")
+        if config.use_ema:
+            ema.apply_shadow(model)
+        val = evaluate(val_loader, model, device, num_classes, config.flip_tta)
+        if config.use_ema:
+            ema.restore(model)
 
         elapsed = time.perf_counter() - epoch_start
         lr_now = scheduler.get_last_lr()
+        epochs_detail.append(
+            {
+                "epoch": epoch,
+                "lr": [round(v, 8) for v in lr_now],
+                "train": tr,
+                "val": val,
+                "elapsed_secs": round(elapsed, 2),
+                "ema": config.use_ema,
+            }
+        )
         improved = float(val["foreground_miou"]) > best_miou + 1e-6
         if improved:
             best_miou = float(val["foreground_miou"])
@@ -693,10 +900,11 @@ def main() -> None:
                 epoch,
                 best_miou,
                 val,
-                stats.foreground_weights,
+                weights.foreground,
                 scaler,
                 best_epoch,
                 epochs_since_improvement,
+                epochs_detail,
             )
         else:
             epochs_since_improvement += 1
@@ -711,22 +919,13 @@ def main() -> None:
                 epoch,
                 best_miou,
                 val,
-                stats.foreground_weights,
+                weights.foreground,
                 scaler,
                 best_epoch,
                 epochs_since_improvement,
+                epochs_detail,
             )
 
-        epochs_detail.append(
-            {
-                "epoch": epoch,
-                "lr": [round(v, 8) for v in lr_now],
-                "train": tr,
-                "val": val,
-                "elapsed_secs": round(elapsed, 2),
-                "ema": bool(improved and best_epoch == epoch),
-            }
-        )
         print(
             f"epoch {epoch:02d} lr={lr_now[0]:.2e}/{lr_now[-1]:.2e} "
             f"train_loss={tr['total_loss']:.4f} val_fgIoU={val['foreground_miou']:.4f} "
@@ -739,17 +938,78 @@ def main() -> None:
             print(f"early stopping: no fg-mIoU improvement for {config.patience} epochs")
             break
 
+    peak_reserved_mb = float(torch.cuda.max_memory_reserved()) / 1e6 if use_cuda else 0.0
+    best = torch.load(out_dir / "best_checkpoint.pt", map_location="cpu", weights_only=True)
+    model.load_state_dict(best["model_state"])
+    del best, ema
+    best_val = evaluate_split(
+        val_loader,
+        model,
+        device,
+        num_classes,
+        SmallDamageSlice(small_threshold),
+        instance_areas_by_image_id(data_root, "val2017"),
+        config.flip_tta,
+    )
     peak_vram_mb = float(torch.cuda.max_memory_allocated()) / 1e6 if use_cuda else 0.0
     record: dict[str, Any] = {
         "experiment_id": f"{config.experiment_label}-{datetime.now(UTC):%Y%m%d-%H%M%S}",
         "config": asdict(config),
         "dataset": "CarDD-COCO official splits",
+        "dataset_version": dataset_name,
+        "dataset_manifest_sha256": dataset_manifest_hash(data_root),
+        "validation_best": best_val,
+        "best_val_foreground_mdice": best_val["mean_dice"],
+        "best_val_per_class": best_val["per_class"],
+        "small_damage": {
+            "threshold_px512": small_threshold,
+            "foreground_miou": best_val["small_mean_iou"],
+            "foreground_mdice": best_val["small_mean_dice"],
+        },
+        "ema": config.use_ema,
+        "peak_reserved_mb": peak_reserved_mb,
+        "copy_paste_augmentation": {
+            "probability": config.copy_paste_probability,
+            "classes": COPY_PASTE_CLASSES,
+            "source_split": "train2017",
+            "composite_label_evidence": "SYNTHETIC LABEL",
+        }
+        if config.copy_paste_probability
+        else None,
+        "augmentation_policy": asdict(IMPROVED_AUGMENTATION)
+        if config.strong_augmentation
+        else None,
+        "small_damage_sampling_bonus": SMALL_DAMAGE_SAMPLING_BONUS
+        if config.small_damage_sampling
+        else 0.0,
         "model": (f"{config.model_arch} num_classes={num_classes} params={n_params}"),
         "device": str(device),
         "git_revision": git_revision(),
-        "class_weights": stats.foreground_weights,
-        "background_weight": stats.background_weight,
-        "class_sampling": sampler_weights is not None,
+        "class_weights": weights.foreground,
+        "background_weight": weights.background,
+        "class_sampling": sampler_weights is not None or small_image_ids is not None,
+        "objective": {
+            "name": "foreground_dice_multiclass_focal_v1",
+            "dice_weight": config.dice_weight,
+            "focal_weight": 1.0 - config.dice_weight,
+            "dice_smooth": DICE_SMOOTH,
+            "focal_gamma": FOCAL_GAMMA,
+            "deep_supervision_weights": DEEP_SUPERVISION_WEIGHTS
+            if config.deep_supervision
+            else (1.0, 0.0, 0.0),
+        },
+        "optimizer": {
+            "name": "AdamW",
+            "betas": optimizer.defaults["betas"],
+            "eps": optimizer.defaults["eps"],
+        },
+        "lr_schedule": "linear_warmup_cosine",
+        "amp": "cuda_float16" if use_cuda else "disabled",
+        "validation_split": "val2017",
+        "validation_size": TARGET_SIZE,
+        "selection_metric": "best_val_foreground_miou",
+        "train_images": len(cast(Sized, train_loader.dataset)),
+        "val_images": len(cast(Sized, val_loader.dataset)),
         "effective_batch_size": config.batch_size * config.grad_accum,
         "peak_vram_mb": peak_vram_mb,
         "epochs_detail": epochs_detail,
@@ -757,21 +1017,26 @@ def main() -> None:
         "best_epoch": best_epoch,
         "early_stopped_at": early_stopped_at,
         "ema_decay": config.ema_decay,
-        "note": "foreground metrics exclude background; checkpoint holds EMA weights",
+        "note": "Foreground metrics exclude background. EMA usage is recorded explicitly.",
     }
-    (out_dir / "run_record.json").write_text(
-        json.dumps(record, indent=2, default=str),
-        encoding="utf-8",
-    )
-    append_registry(
-        out_dir.parent / "registry.json",
-        {
-            k: record[k]
-            for k in ("experiment_id", "config", "best_val_foreground_miou", "git_revision")
-        },
-    )
+    if (
+        config.experiment_label.startswith("c2_")
+        and config.train_limit is None
+        and config.val_limit is None
+    ):
+        record["status"] = "CONTROLLED"
+    if config.sweep_id is not None or config.experiment_label.startswith(
+        ("c2_abl_", "c2_improved_", "c2_external_")
+    ):
+        record["status"] = "EXPLORATORY"
+    _write_json(out_dir / "run_record.json", record)
+    register_result(out_dir.parent / "registry.json", record)
     print(f"run record written to {out_dir / 'run_record.json'}")
     print(f"best val foreground mIoU={best_miou:.4f} (epoch {best_epoch})")
+
+
+def main() -> None:
+    run_training(parse_args())
 
 
 if __name__ == "__main__":

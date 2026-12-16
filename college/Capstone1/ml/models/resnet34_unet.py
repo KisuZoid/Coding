@@ -56,10 +56,20 @@ class ResNet34Encoder(nn.Module):
             base = resnet34(weights=ResNet34_Weights.IMAGENET1K_V1)
         else:
             base = resnet34(weights=None)
+        base.fc.requires_grad_(False)
         self.backbone = base
+        self.imagenet_normalize = False
+        self.register_buffer(
+            "mean", torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1), persistent=False
+        )
+        self.register_buffer(
+            "std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1), persistent=False
+        )
         self.feature_channels = ENCODER_SKIP_CHANNELS
 
     def forward(self, x: Tensor) -> dict[str, Tensor]:
+        if self.imagenet_normalize:
+            x = (x - self.mean) / self.std
         h = self.backbone.conv1(x)
         h = self.backbone.bn1(h)
         h = self.backbone.relu(h)

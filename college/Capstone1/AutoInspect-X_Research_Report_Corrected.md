@@ -863,3 +863,8 @@ through `GET /models`, and the selected ID is persisted in inspection state and
 locked after analysis. These are implementation and provenance changes, not a
 new scientific conclusion. The RQ2 confidence-honesty operational definition
 and a reproducible comparison summary remain pending.
+## Capstone2 addendum — 2026-12-16
+
+The planned controlled study compares ResNet34 U-Net, HybridSegmentation and SegFormer-B1 on the original CarDD splits with three matched seeds. An exploratory improved recipe uses curated train-only area metadata, stronger augmentation, small-damage sampling and 544-pixel training with a common 512-pixel validation grid. Separate one-factor ablations examine each setting. The optional external-data arm is exploratory and uses weak labels.
+
+Validation foreground mIoU determines selection. Record foreground mDice, per-class IoU and the training-defined small-damage slice. Use the held-out test split for the single selected checkpoint after validation is complete. Experimental results will be added after the Colab runs.

@@ -182,3 +182,7 @@ still to be rerun after the documentation and deliverable reconciliation.
 
 See `TASKS.md`, `MEMORY.md`, `RUNBOOK.md`, ADR 0012, and ADR 0013 for the current
 plan and decision record.
+
+## Capstone2 — 2026-12-16
+
+SegFormer-B1 joins the baseline and hybrid for the controlled comparison. Curated CarDD v2 corrects train-only area metadata. The improved arm opts into stronger augmentation, small-damage sampling and 544-pixel training. Follow the [Colab training guide](docs/colab/TRAINING.md). Run the result comparison with `python -m ml.evaluation.compare_runs --markdown`.

@@ -170,3 +170,12 @@ Current cleanup verification:
 
 See `TASKS.md`, `MEMORY.md`, `RUNBOOK.md`, ADR 0011, ADR 0012, ADR 0013, and the
 research report for the current operational contract.
+
+## 11. Capstone2 continuation (2026-12-14)
+
+- Branch: `capstone2` (Capstone1 frozen at tag `capstone1-final`). No commits/pushes made by agent.
+- Phase 1 fixed: F-001 offline B1 load evidence (`docs/review/segformer_offline_load.json`, missing/unexpected/mismatched=0, 192 encoder tensors); F-003 sweep resume requires complete record + loadable checkpoint; F-006 tracked `ml/datasets/reports/train2017_class_stats.json` never overwritten (derived cache -> `ml/datasets/reports/capstone2/`). ADR 0018 added.
+- Phase 2 checklist written: `docs/review/STATUS_CHECKLIST.md`.
+- Phase 3 external audit completed (STOP): `ai_proyect_car_damages_seg`, `car_damage_1`, `car_damage_2` audited with JSON reports + contact sheets under `ml/datasets/reports/capstone2/`. Recommendation: reject all for controlled `cardd_v2` now (ai_proyect has 13 CarDD val/test leaks / 323 total near-dups; car_damage_1 BY-NC-SA + coarse labels; car_damage_2 missing 2444 masks + opaque labels). No dataset admitted; no cardd_v2 built.
+- Gates after fixes: ruff/mypy/pytest pass (`177 passed, 1 skipped`); Capstone1 checkpoint SHA-256s unchanged.
+- Awaiting user `approved` for Phase 4. Next safe work while waiting: Phase 5 CarDD-only 5-epoch smokes (baseline/hybrid/SegFormer, batch 4, AMP) and `compare_runs.py`/small-damage wiring.

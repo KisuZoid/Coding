@@ -1,0 +1,25 @@
+{
+  "datasets": {
+    "ai_proyect_car_damages_seg": {
+      "images": 2357,
+      "annotations": 6619,
+      "leakage_vs_cardd": 323,
+      "val_test_leaks": 13
+    },
+    "car_damage_1": {
+      "images": 4658,
+      "annotations": 11805,
+      "leakage_vs_cardd": 0,
+      "val_test_leaks": 0
+    },
+    "car_damage_2": {
+      "images": 1486,
+      "annotations": 418,
+      "leakage_vs_cardd": 0,
+      "val_test_leaks": 0
+    }
+  },
+  "notes": [
+    "Fast bounded audit; cross-dataset near-dup UNVERIFIED; embedding near-dup NOT RUN; visual inspection UNVERIFIED beyond contact sheets."
+  ]
+}

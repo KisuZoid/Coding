@@ -19,6 +19,7 @@ so the metrics reflect ability to land on the small regions specifically.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -30,19 +31,26 @@ from ml.training.cardd_dataset import TARGET_SIZE
 
 def quantile_area(q: float, data_root: str, split: str = "train2017") -> float:
     """Return the q-th percentile of per-instance mask area at 512x512 resize."""
+    areas = instance_areas_by_image_id(Path(data_root), split)
+    return area_quantile(q, areas)
+
+
+def area_quantile(q: float, by_image: dict[int, list[float]]) -> float:
+    return float(np.percentile([area for areas in by_image.values() for area in areas], 100 * q))
+
+
+def instance_areas_by_image_id(data_root: Path, split: str) -> dict[int, list[float]]:
     from ml.datasets.cardd_adapter import CarddAdapter
 
     adapter = CarddAdapter(data_root, split)
-    areas: list[float] = []
-    for image in adapter.images():
-        masks = adapter.rasterize(image)
-        if masks.shape[0] == 0:
-            continue
-        target = (TARGET_SIZE, TARGET_SIZE)
-        areas.extend(
-            int(cv2.resize(m, target, interpolation=cv2.INTER_NEAREST).sum()) for m in masks
-        )
-    return float(np.percentile(areas, 100.0 * q))
+    size = (TARGET_SIZE, TARGET_SIZE)
+    return {
+        image.image_id: [
+            float(cv2.resize(mask, size, interpolation=cv2.INTER_NEAREST).sum())
+            for mask in adapter.rasterize(image)
+        ]
+        for image in adapter.images()
+    }
 
 
 class SmallDamageSlice:

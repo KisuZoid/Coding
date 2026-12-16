@@ -104,7 +104,10 @@ def test_engine_loads_hybrid_checkpoint_on_cpu() -> None:
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.parametrize("spec", MODEL_SPECS, ids=[spec.model_id for spec in MODEL_SPECS])
+@pytest.mark.parametrize(
+    "spec",
+    [pytest.param(spec, id=spec.model_id) for spec in MODEL_SPECS if spec.status != "NOT_TRAINED"],
+)
 def test_checkpoint_provenance_matches_catalogue_entry(spec: ModelSpec) -> None:
     if not spec.checkpoint.is_file():
         pytest.skip(f"checkpoint absent: {spec.model_id}")

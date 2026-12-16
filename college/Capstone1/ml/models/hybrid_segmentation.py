@@ -84,7 +84,14 @@ class BottleneckTransformer(nn.Module):
         x = self.project(c5)
         batch, channels, height, width = x.shape
         tokens = x.flatten(2).transpose(1, 2)
-        tokens = tokens + self.pos_embed
+        positions = self.pos_embed
+        if (height, width) != (16, 16):
+            grid = positions.transpose(1, 2).reshape(1, channels, 16, 16)
+            grid = nn.functional.interpolate(
+                grid, (height, width), mode="bilinear", align_corners=False
+            )
+            positions = grid.flatten(2).transpose(1, 2)
+        tokens = tokens + positions
         tokens = self.blocks(tokens)
         out = tokens.transpose(1, 2).reshape(batch, channels, height, width)
         return cast(Tensor, out)

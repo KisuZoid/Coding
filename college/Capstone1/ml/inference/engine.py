@@ -46,6 +46,7 @@ from ml.models.cardd_hybrid import CarddHybrid
 from ml.models.cardd_unet import CarddUNet
 from ml.models.hybrid_segmentation import HybridSegmentation
 from ml.models.resnet34_unet import ResNet34UNet
+from ml.models.segformer import SEGFORMER_ARCH, SegFormerB1
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,8 @@ def _build_model(arch: str, *, base: int, num_classes: int) -> torch.nn.Module:
         return ResNet34UNet(num_classes=num_classes, pretrained=False)
     if arch_l in {"hybrid", "hybridsegmentation"}:
         return HybridSegmentation(num_classes=num_classes, pretrained=False)
+    if arch == SEGFORMER_ARCH:
+        return SegFormerB1(num_classes)
     if arch_l in {"carddhybrid"}:
         return CarddHybrid(base=base, num_classes=num_classes)
     if not arch or arch_l in {"carddunet"}:
@@ -261,6 +264,10 @@ class SegmentationEngine:
                     f"checkpoint built with base={ckpt_base}, engine configured for base={base}"
                 )
         model = _build_model(arch_name, base=base, num_classes=num_classes)
+        if isinstance(model, ResNet34UNet | HybridSegmentation):
+            model.encoder.imagenet_normalize = bool(
+                checkpoint.get("config", {}).get("imagenet_normalize", False)
+            )
         state = cast(dict[str, Any], checkpoint[state_key])
         missing = [k for k in model.state_dict() if k not in state]
         unexpected = [k for k in state if k not in model.state_dict()]

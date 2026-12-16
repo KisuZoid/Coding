@@ -21,6 +21,12 @@ import torch.nn.functional as F
 from torch.utils.data import Dataset
 
 from ml.datasets.cardd_adapter import CarddAdapter, CarddImage
+from ml.training.data_policy import (
+    COPY_PASTE_CLASSES,
+    AugmentationPolicy,
+    degrade_capture,
+    paste_instance,
+)
 
 TARGET_SIZE = 512
 
@@ -45,10 +51,18 @@ class CarddInstanceSegDataset(Dataset[SegItem]):
         limit: int | None = None,
         seed: int = 0,
         augment: bool = False,
+        augmentation_policy: AugmentationPolicy | None = None,
+        copy_paste_probability: float = 0.0,
     ) -> None:
         self._adapter = CarddAdapter(data_root, split)
         self._target_size = target_size
         self._use_augment = augment
+        self._augmentation_policy = augmentation_policy
+        if not 0 <= copy_paste_probability <= 1 or (
+            copy_paste_probability and split != "train2017"
+        ):
+            raise ValueError("Copy-paste requires the training split and probability in [0, 1]")
+        self._copy_paste_probability = copy_paste_probability
         entries = self._adapter.images()
         if not allow_empty:
             entries = [e for e in entries if e.annotations]
@@ -61,6 +75,10 @@ class CarddInstanceSegDataset(Dataset[SegItem]):
 
     def __len__(self) -> int:
         return len(self._entries)
+
+    def image_keys(self) -> list[tuple[int, str]]:
+        """Image IDs and filenames in dataset index order, without decoding pixels."""
+        return [(entry.image_id, entry.file_name) for entry in self._entries]
 
     def _resize(self, img: np.ndarray, masks: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Resize image and masks together so correspondences are preserved."""
@@ -76,7 +94,9 @@ class CarddInstanceSegDataset(Dataset[SegItem]):
         return resized_img, resized_masks
 
     @staticmethod
-    def _augment(img: torch.Tensor, masks: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def _augment(
+        img: torch.Tensor, masks: torch.Tensor, policy: AugmentationPolicy | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Light train-time augmentation, applied identically to image and masks.
 
         Random horizontal flip plus a small rotation and scale jitter (an affine
@@ -92,9 +112,13 @@ class CarddInstanceSegDataset(Dataset[SegItem]):
         height, width = img.shape[1:]
         angle = math.radians(8.0 * (2.0 * torch.rand(1).item() - 1.0))
         scale = 0.9 + 0.2 * torch.rand(1).item()
+        tx = ty = 0.0
+        if policy is not None:
+            scale = policy.min_scale + (policy.max_scale - policy.min_scale) * torch.rand(()).item()
+            tx, ty = ((torch.rand(2) * 2 - 1) * policy.max_translation).tolist()
         cos_a, sin_a = math.cos(angle), math.sin(angle)
         theta = torch.tensor(
-            [[cos_a * scale, -sin_a * scale, 0.0], [sin_a * scale, cos_a * scale, 0.0]],
+            [[cos_a * scale, -sin_a * scale, tx], [sin_a * scale, cos_a * scale, ty]],
             dtype=torch.float32,
         ).unsqueeze(0)
         grid = F.affine_grid(theta, [1, img.shape[0], height, width], align_corners=False)
@@ -119,12 +143,12 @@ class CarddInstanceSegDataset(Dataset[SegItem]):
             .to(torch.uint8)
         )
 
-        contrast = 1.0 + 0.1 * (torch.rand(1).item() - 0.5)
-        brightness = 0.05 * (torch.rand(1).item() - 0.5)
+        contrast = 1.0 + (policy.contrast_span if policy else 0.1) * (torch.rand(1).item() - 0.5)
+        brightness = (policy.brightness_span if policy else 0.05) * (torch.rand(1).item() - 0.5)
         img = torch.clamp(img * contrast + brightness, 0.0, 1.0)
-        return img, masks
+        return (degrade_capture(img, policy) if policy else img), masks
 
-    def __getitem__(self, index: int) -> SegItem:
+    def _read_item(self, index: int) -> SegItem:
         entry: CarddImage = self._entries[index]
         img = self._adapter.load_image(entry)
         masks = self._adapter.rasterize(entry)
@@ -134,8 +158,6 @@ class CarddInstanceSegDataset(Dataset[SegItem]):
         img_normalized = img.astype(np.float32) / 255.0
         img_t = torch.from_numpy(np.transpose(img_normalized, (2, 0, 1))).contiguous()
         masks_t = torch.from_numpy(masks).to(torch.uint8)
-        if self._use_augment:
-            img_t, masks_t = self._augment(img_t, masks_t)
         labels_t = torch.from_numpy(labels).to(torch.int64)
 
         return {
@@ -145,6 +167,38 @@ class CarddInstanceSegDataset(Dataset[SegItem]):
             "image_id": entry.image_id,
             "file_name": entry.file_name,
         }
+
+    def __getitem__(self, index: int) -> SegItem:
+        item = self._read_item(index)
+        if (
+            len(self) > 1
+            and self._copy_paste_probability
+            and torch.rand(()).item() < self._copy_paste_probability
+        ):
+            donor_index = int(torch.randint(len(self) - 1, ()).item())
+            donor = self._read_item(donor_index + (donor_index >= index))
+            choices = [
+                (i, cls)
+                for i, cls in enumerate(donor["labels"].tolist())
+                if cls in COPY_PASTE_CLASSES
+            ]
+            if choices:
+                slot, label = choices[int(torch.randint(len(choices), ()).item())]
+                item["image"], item["masks"], item["labels"] = paste_instance(
+                    item["image"],
+                    item["masks"],
+                    item["labels"],
+                    donor["image"],
+                    donor["masks"][slot],
+                    label,
+                )
+        if self._use_augment:
+            item["image"], item["masks"] = self._augment(
+                item["image"],
+                item["masks"],
+                self._augmentation_policy,
+            )
+        return item
 
     def category_ids(self) -> list[int]:
         """Return the sorted category ids present in this split."""

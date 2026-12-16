@@ -26,6 +26,7 @@ coverage/
 
 # Datasets and model artefacts — never commit
 /datasets/
+/weights/
 data/raw/
 data/interim/
 data/processed/
@@ -78,3 +79,4 @@ test-results/
 *.fls
 *.fdb_latexmk
 roboflow.md
+datasets/external/

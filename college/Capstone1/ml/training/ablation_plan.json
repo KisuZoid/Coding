@@ -1,0 +1,86 @@
+{
+  "status": "EXPLORATORY",
+  "base": [
+    "--dataset",
+    "cardd_v2",
+    "--model",
+    "hybrid",
+    "--pretrained-path",
+    "weights/resnet34-b627a593.pth",
+    "--seed",
+    "42",
+    "--epochs",
+    "60",
+    "--batch-size",
+    "4",
+    "--grad-accum",
+    "1"
+  ],
+  "trials": {
+    "c2_abl_reference_seed42": [],
+    "c2_abl_strong_augment_seed42": [
+      "--strong-augmentation"
+    ],
+    "c2_abl_small_sampling_seed42": [
+      "--small-damage-sampling"
+    ],
+    "c2_abl_resolution_seed42": [
+      "--train-size",
+      "544"
+    ],
+    "c2_abl_dice_mix_seed42": [
+      "--dice-weight",
+      "0.7"
+    ],
+    "c2_abl_class_weights_seed42": [
+      "--uniform-class-weights"
+    ],
+    "c2_abl_warmup_seed42": [
+      "--warmup-epochs",
+      "0"
+    ],
+    "c2_abl_lr_split_seed42": [
+      "--lr",
+      "0.0001"
+    ],
+    "c2_abl_ema_seed42": [
+      "--no-ema"
+    ],
+    "c2_abl_deep_supervision_seed42": [
+      "--no-deep-supervision"
+    ],
+    "c2_abl_flip_tta_seed42": [
+      "--flip-tta"
+    ],
+    "c2_abl_imagenet_norm_seed42": [
+      "--imagenet-normalize"
+    ],
+    "c2_abl_lovasz_seed42": [
+      "--extra-loss",
+      "lovasz"
+    ],
+    "c2_abl_boundary_seed42": [
+      "--extra-loss",
+      "boundary"
+    ],
+    "c2_abl_resolution640_seed42": [
+      "--train-size",
+      "640"
+    ],
+    "c2_abl_copy_paste_seed42": [
+      "--copy-paste-probability",
+      "0.25"
+    ],
+    "c2_abl_lr_ratio_one_to_two_seed42": [
+      "--lr-backbone",
+      "0.00015"
+    ],
+    "c2_abl_lr_ratio_one_to_six_seed42": [
+      "--lr-backbone",
+      "0.00005"
+    ],
+    "c2_abl_uniform_sampling_seed42": [
+      "--no-class-sampling"
+    ]
+  }
+}

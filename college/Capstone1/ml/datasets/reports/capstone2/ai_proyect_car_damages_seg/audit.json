@@ -1,0 +1,1019 @@
+{
+  "dataset": "ai_proyect_car_damages_seg",
+  "source_readmes": {
+    "README.roboflow.txt": "\nCar Damages Segmentation - v2 2025-03-11 6:38pm\n==============================\n\nThis dataset was exported via roboflow.com on October 28, 2026 at 9:35 AM GMT\n\nRoboflow is an end-to-end computer vision platform that helps you\n* collaborate with your team on computer vision projects\n* collect & organize images\n* understand and search unstructured image data\n* annotate, and create datasets\n* export, train, and deploy computer vision models\n* use active learning to improve your dataset over time\n\nFor state of the art Computer Vision training notebooks you can use with this dataset,\nvisit https://github.com/roboflow/notebooks\n\nTo find over 100k other datasets and pre-trained models, visit https://universe.roboflow.com\n\nThe dataset includes 2357 images.\nCar-damages are annotated in COCO Segmentation format.\n\nThe following pre-processing was applied to each image:\n* Auto-orientation of pixel data (with EXIF-orientation stripping)\n* Resize to 640x640 (Stretch)\n\nThe following augmentation was applied to create 3 versions of each source image:\n* 50% probability of horizontal flip\n* Random rotation of between -15 and +15 degrees\n* Random shear of between -15\u00b0 to +15\u00b0 horizontally and -15\u00b0 to +15\u00b0 vertically\n* Random brigthness adjustment of between -25 and +25 percent\n* Random Gaussian blur of between 0 and 2.5 pixels\n* Salt and pepper noise was applied to 1.99 percent of pixels\n\n\n",
+    "README.dataset.txt": "# Car Damages Segmentation > 2025-03-11 6:38pm\nhttps://universe.roboflow.com/ai-proyect/car-damages-segmentation\n\nProvided by a Roboflow user\nLicense: CC BY 4.0\n\n"
+  },
+  "splits": {
+    "train": {
+      "images": 2133,
+      "annotations": 5964,
+      "categories": {
+        "0": "car-damages",
+        "1": "Broken part",
+        "2": "Corrosion",
+        "3": "Cracked",
+        "4": "Dent",
+        "5": "Missing part",
+        "6": "Paint chip",
+        "7": "Scratch",
+        "8": "cracked_glass",
+        "9": "scratch_dent",
+        "10": "tire_flat"
+      }
+    },
+    "valid": {
+      "images": 173,
+      "annotations": 458,
+      "categories": {
+        "0": "car-damages",
+        "1": "Broken part",
+        "2": "Corrosion",
+        "3": "Cracked",
+        "4": "Dent",
+        "5": "Missing part",
+        "6": "Paint chip",
+        "7": "Scratch",
+        "8": "cracked_glass",
+        "9": "scratch_dent",
+        "10": "tire_flat"
+      }
+    },
+    "test": {
+      "images": 51,
+      "annotations": 197,
+      "categories": {
+        "0": "car-damages",
+        "1": "Broken part",
+        "2": "Corrosion",
+        "3": "Cracked",
+        "4": "Dent",
+        "5": "Missing part",
+        "6": "Paint chip",
+        "7": "Scratch",
+        "8": "cracked_glass",
+        "9": "scratch_dent",
+        "10": "tire_flat"
+      }
+    }
+  },
+  "totals": {
+    "images": 2357,
+    "annotations": 6619
+  },
+  "integrity": {
+    "unreadable_images": [],
+    "missing_annotations": [],
+    "zero_area_masks": 0,
+    "polygons_outside_image": 0,
+    "missing_mask_or_bbox": 0,
+    "duplicate_annotation_ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50
+    ],
+    "rle_unhandled": 0
+  },
+  "image_stats": {
+    "width": {
+      "count": 2357,
+      "min": 640.0,
+      "p10": 640.0,
+      "median": 640.0,
+      "p90": 640.0,
+      "max": 640.0,
+      "mean": 640.0
+    },
+    "height": {
+      "count": 2357,
+      "min": 640.0,
+      "p10": 640.0,
+      "median": 640.0,
+      "p90": 640.0,
+      "max": 640.0,
+      "mean": 640.0
+    },
+    "aspect": {
+      "count": 2357,
+      "min": 1.0,
+      "p10": 1.0,
+      "median": 1.0,
+      "p90": 1.0,
+      "max": 1.0,
+      "mean": 1.0
+    },
+    "blur_var_laplacian": {
+      "count": 2357,
+      "min": 3.956,
+      "p10": 117.8528,
+      "median": 1916.441,
+      "p90": 7867.9318,
+      "max": 11311.566,
+      "mean": 3056.352862537123
+    },
+    "brightness_mean": {
+      "count": 2357,
+      "min": 11.002,
+      "p10": 68.51440000000001,
+      "median": 118.518,
+      "p90": 167.7648,
+      "max": 230.741,
+      "mean": 118.52745693678405
+    },
+    "contrast_std": {
+      "count": 2357,
+      "min": 12.378,
+      "p10": 45.4422,
+      "median": 62.269,
+      "p90": 76.7156,
+      "max": 99.445,
+      "mean": 61.61076580398812
+    },
+    "overlay_corner_edge_density": {
+      "count": 2357,
+      "min": 0.0,
+      "p10": 0.033021999999999996,
+      "median": 0.09219,
+      "p90": 0.16768800000000006,
+      "max": 0.37063,
+      "mean": 0.09912109885447604
+    }
+  },
+  "annotation_stats": {
+    "instances_per_class": {
+      "Scratch": 2432,
+      "Paint chip": 1187,
+      "Dent": 984,
+      "scratch_dent": 536,
+      "cracked_glass": 313,
+      "Cracked": 282,
+      "Broken part": 431,
+      "Corrosion": 193,
+      "tire_flat": 138,
+      "Missing part": 123
+    },
+    "small_instance_share_per_class": {
+      "Scratch": {
+        "small": 1689,
+        "total": 2432,
+        "share": 0.6945
+      },
+      "Paint chip": {
+        "small": 980,
+        "total": 1187,
+        "share": 0.8256
+      },
+      "Dent": {
+        "small": 272,
+        "total": 984,
+        "share": 0.2764
+      },
+      "scratch_dent": {
+        "small": 68,
+        "total": 536,
+        "share": 0.1269
+      },
+      "cracked_glass": {
+        "small": 56,
+        "total": 313,
+        "share": 0.1789
+      },
+      "Cracked": {
+        "small": 243,
+        "total": 282,
+        "share": 0.8617
+      },
+      "Broken part": {
+        "small": 113,
+        "total": 431,
+        "share": 0.2622
+      },
+      "Corrosion": {
+        "small": 139,
+        "total": 193,
+        "share": 0.7202
+      },
+      "tire_flat": {
+        "small": 0,
+        "total": 138,
+        "share": 0.0
+      },
+      "Missing part": {
+        "small": 43,
+        "total": 123,
+        "share": 0.3496
+      }
+    },
+    "border_touch_per_class": {
+      "Scratch": 236,
+      "Dent": 86,
+      "scratch_dent": 78,
+      "cracked_glass": 86,
+      "Corrosion": 22,
+      "Broken part": 49,
+      "Cracked": 7,
+      "Paint chip": 62,
+      "Missing part": 17,
+      "tire_flat": 32
+    },
+    "overlap_images": 576,
+    "large_mask_ratio_gt_0_5": 64
+  },
+  "duplicates_inside_dataset": {
+    "exact_phash_groups": 14,
+    "exact_dhash_groups": 15,
+    "near_pairs_hamming_le_6_bucketed_sample": 31,
+    "near_pairs_examples": [
+      {
+        "a": "dent674_jpg.rf.f02446fc84bdd81c73cb5eb85621d2e4.jpg",
+        "a_split": "train",
+        "b": "dent674_jpg.rf.ff7992b1016fa2611df47ebfde5c7741.jpg",
+        "b_split": "train",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "a": "000032_jpg.rf.9317292061c25c8a5495464a018d185e.jpg",
+        "a_split": "train",
+        "b": "000032_jpg.rf.8b6ff495b286191b1b876ec461ada696.jpg",
+        "b_split": "train",
+        "phash_hamming": 4,
+        "dhash_hamming": 4
+      },
+      {
+        "a": "9610904-tata-tata_safari_storme_2012-2015_22_lx_4x2-2012-minor_scratch-dents_jpeg.rf.39fc7fd81190245470235d6a542125ae.jpg",
+        "a_split": "train",
+        "b": "9610904-tata-tata_safari_storme_2012-2015_22_lx_4x2-2012-minor_scratch-dents_jpeg.rf.4fb861085912dafe0a6ec8f48c0a3275.jpg",
+        "b_split": "train",
+        "phash_hamming": 4,
+        "dhash_hamming": 14
+      },
+      {
+        "a": "43198341_s_jpg.rf.27a53d395a54a588fee529f180de687d.jpg",
+        "a_split": "train",
+        "b": "parabrisas2_jpg.rf.d75ce68da676d09c81b103e326d45e0a.jpg",
+        "b_split": "train",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "a": "dent623_jpg.rf.15cdf297c09ad46a1c6eb7d5219b7947.jpg",
+        "a_split": "train",
+        "b": "dent623_jpg.rf.89389677dc488ac32deebc35415a3a68.jpg",
+        "b_split": "train",
+        "phash_hamming": 5,
+        "dhash_hamming": 4
+      },
+      {
+        "a": "gettyimages-2164854840-612x612_jpg.rf.12372bb1c7d6c5b183e1fa38d30eb6dd.jpg",
+        "a_split": "train",
+        "b": "gettyimages-2164854840-612x612_jpg.rf.fa179f814d72409c8674b2c1a256f38e.jpg",
+        "b_split": "train",
+        "phash_hamming": 4,
+        "dhash_hamming": 5
+      },
+      {
+        "a": "Car-damages-1167_png.rf.659ec84a24c2cf40d4cd62c28b570b77.jpg",
+        "a_split": "train",
+        "b": "Car-damages-1167_png.rf.b982a79a825b7adce7eba8efbe6ffac3.jpg",
+        "b_split": "train",
+        "phash_hamming": 9,
+        "dhash_hamming": 6
+      },
+      {
+        "a": "Img226_jpg.rf.f86f7580e0ad05bbc71d6cfd6b1605e6.jpg",
+        "a_split": "train",
+        "b": "dent_jpg.rf.6fbaaa490416c4f1737ecb8890757b79.jpg",
+        "b_split": "train",
+        "phash_hamming": 0,
+        "dhash_hamming": 1
+      },
+      {
+        "a": "0194eebe-5118-4114-acc9-63b0fb7a3dbb_frame_5-00_jpg.rf.0b69ba7776f4686177c3857f6310d723.jpg",
+        "a_split": "train",
+        "b": "0194eebe-5118-4114-acc9-63b0fb7a3dbb_frame_5-00_jpg.rf.69e3ded64992fa17259df783fd294e23.jpg",
+        "b_split": "train",
+        "phash_hamming": 4,
+        "dhash_hamming": 6
+      },
+      {
+        "a": "dent657_jpg.rf.065e99c095f9f49ecbbccdb4078ce449.jpg",
+        "a_split": "train",
+        "b": "dent657_jpg.rf.4f1bf4ca1b1828a2fdab071aba49b443.jpg",
+        "b_split": "train",
+        "phash_hamming": 4,
+        "dhash_hamming": 2
+      },
+      {
+        "a": "9513150-hyundai-hyundai_elite_i20_2014-2018_sportz_12-2017-minor_dent-dents_jpeg.rf.97c69f3d531da33a28b65de0b4632e62.jpg",
+        "a_split": "train",
+        "b": "9513150-hyundai-hyundai_elite_i20_2014-2018_sportz_12-2017-minor_dent-dents_jpeg.rf.0d470c73df32deb27242f759bd7972d4.jpg",
+        "b_split": "train",
+        "phash_hamming": 5,
+        "dhash_hamming": 6
+      },
+      {
+        "a": "glass16_jpg.rf.e9906cc0bdbdb9a413ea5d49d75760a5.jpg",
+        "a_split": "train",
+        "b": "parabrisas15_jpg.rf.80b614b6b6c7f9c7dc6cc4fc1c44c435.jpg",
+        "b_split": "train",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "a": "Img237_jpg.rf.9342c9f7131e6e3e93bc673df941fae1.jpg",
+        "a_split": "train",
+        "b": "Img237_jpg.rf.a627a1740bb758a07ed1f3d125497423.jpg",
+        "b_split": "train",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "a": "001510_jpg.rf.1589066adef9b96792ee70fa8589b958.jpg",
+        "a_split": "train",
+        "b": "001510_jpg.rf.42c2c7724cdd71761e54912ae03eaa48.jpg",
+        "b_split": "train",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "a": "000011_jpg.rf.a67798bcf639f54316f04d81af2df517.jpg",
+        "a_split": "train",
+        "b": "000011_jpg.rf.679e942fbad643102652139bab42e0a5.jpg",
+        "b_split": "train",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "a": "9432007-mg-mg_motors_hector_20_sharp-2019-minor_scratch-dents_jpeg.rf.efe3d2d3987701069fbe2b6c0410c4f5.jpg",
+        "a_split": "train",
+        "b": "9432007-mg-mg_motors_hector_20_sharp-2019-minor_scratch-dents_jpeg.rf.6009b3c3450b9e1fc3fbcb31ab48a16a.jpg",
+        "b_split": "train",
+        "phash_hamming": 10,
+        "dhash_hamming": 6
+      },
+      {
+        "a": "Img77_jpg.rf.6cec3b86c16b38a86c611703ec264dfb.jpg",
+        "a_split": "train",
+        "b": "Img77_jpg.rf.55c90c2f54f65616a6be84f2d8204d47.jpg",
+        "b_split": "train",
+        "phash_hamming": 0,
+        "dhash_hamming": 3
+      },
+      {
+        "a": "000064_jpg.rf.9a0569bdffb6636a2e6953c5b7c1a945.jpg",
+        "a_split": "valid",
+        "b": "000064_jpg.rf.1bc7743988d1f09f9d09c85cbb8b0143.jpg",
+        "b_split": "test",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "a": "9719275-honda-honda_wr-v_i-vtec_vx-2020-minor_dent-dents_jpeg.rf.bb2f6e93b7f65dc55284c9d25b9e9078.jpg",
+        "a_split": "train",
+        "b": "8340581-nissan-nissan_sunny_2014-2020_xv-2017-minor_dent-dents_jpeg.rf.ef719070b06e86de281a60e026e0eabb.jpg",
+        "b_split": "train",
+        "phash_hamming": 9,
+        "dhash_hamming": 2
+      },
+      {
+        "a": "16_jpg.rf.123c640f69a5129cf686c17cf75edf2e.jpg",
+        "a_split": "train",
+        "b": "16_jpg.rf.db216077354ccb927e46d539f8fac598.jpg",
+        "b_split": "train",
+        "phash_hamming": 8,
+        "dhash_hamming": 6
+      }
+    ]
+  },
+  "leakage_vs_cardd": {
+    "count": 323,
+    "val_or_test_leaks": [
+      {
+        "external_file": "parabrisas17_jpg.rf.551d859a70ef4925df0ca5445b94c7b5.jpg",
+        "external_split": "train",
+        "cardd_file": "002307.jpg",
+        "cardd_split": "test2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "Img79_jpg.rf.eb98cbb747a98875446b1b0fee6fbe15.jpg",
+        "external_split": "train",
+        "cardd_file": "002534.jpg",
+        "cardd_split": "test2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 2,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "Img237_jpg.rf.9342c9f7131e6e3e93bc673df941fae1.jpg",
+        "external_split": "train",
+        "cardd_file": "002509.jpg",
+        "cardd_split": "val2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 4,
+        "dhash_hamming": 2
+      },
+      {
+        "external_file": "Img237_jpg.rf.a627a1740bb758a07ed1f3d125497423.jpg",
+        "external_split": "train",
+        "cardd_file": "002509.jpg",
+        "cardd_split": "val2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 4,
+        "dhash_hamming": 2
+      },
+      {
+        "external_file": "127511142_s_jpg.rf.f3ee56e4bbb670c93f404ae17187eb95.jpg",
+        "external_split": "train",
+        "cardd_file": "002753.jpg",
+        "cardd_split": "val2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "scratch3_jpg.rf.cecd94b22df5f059cd32a645284e499e.jpg",
+        "external_split": "train",
+        "cardd_file": "002790.jpg",
+        "cardd_split": "val2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "dent6_jpg.rf.d78b5a767b243f8b59c4dd5dc102c1dd.jpg",
+        "external_split": "train",
+        "cardd_file": "001847.jpg",
+        "cardd_split": "val2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 2,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "dent13_jpg.rf.612e8f489d016a06c3fcdb7b69a97781.jpg",
+        "external_split": "train",
+        "cardd_file": "002534.jpg",
+        "cardd_split": "test2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 4,
+        "dhash_hamming": 1
+      },
+      {
+        "external_file": "dent6_jpg.rf.2ced56f88afb6b299afcf12541aa84de.jpg",
+        "external_split": "train",
+        "cardd_file": "002509.jpg",
+        "cardd_split": "val2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 7,
+        "dhash_hamming": 3
+      },
+      {
+        "external_file": "dent14_jpg.rf.c21e912b173fb1db3c5da715b9157da0.jpg",
+        "external_split": "train",
+        "cardd_file": "001702.jpg",
+        "cardd_split": "val2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "gettyimages-1060484654-612x612_jpg.rf.7187f04a783d8b5df3401cd6ed15ec30.jpg",
+        "external_split": "train",
+        "cardd_file": "002752.jpg",
+        "cardd_split": "test2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 6,
+        "dhash_hamming": 1
+      },
+      {
+        "external_file": "Featured-How-to-remove-scratch-from-car-1-_jpg.rf.04e059f482541d0efb265ff1cf39f67b.jpg",
+        "external_split": "train",
+        "cardd_file": "003626.jpg",
+        "cardd_split": "test2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 4,
+        "dhash_hamming": 3
+      },
+      {
+        "external_file": "parabrisas16_jpg.rf.2be93f5b73879839be8dbcfc99be4bde.jpg",
+        "external_split": "valid",
+        "cardd_file": "003042.jpg",
+        "cardd_split": "val2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 1,
+        "dhash_hamming": 0
+      }
+    ],
+    "examples": [
+      {
+        "external_file": "9621639-honda-honda_jazz_v-2018-minor_scratch-dents_jpeg.rf.fdb891888606665ee30df2943b1da458.jpg",
+        "external_split": "train",
+        "cardd_file": "003724.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 38,
+        "dhash_hamming": 4
+      },
+      {
+        "external_file": "Cracked-Windshield-scaled_jpg.rf.041106d1211fb83e8040ef7d90d1a674.jpg",
+        "external_split": "train",
+        "cardd_file": "003065.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 1
+      },
+      {
+        "external_file": "000032_jpg.rf.9317292061c25c8a5495464a018d185e.jpg",
+        "external_split": "train",
+        "cardd_file": "000032.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 4,
+        "dhash_hamming": 4
+      },
+      {
+        "external_file": "001756_jpg.rf.381e0af1ee3d124e368552f7a43c47b3.jpg",
+        "external_split": "train",
+        "cardd_file": "001756.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "001220_jpg.rf.d9ea00ade97caadf2bd21b9a8c8c2e4a.jpg",
+        "external_split": "train",
+        "cardd_file": "001220.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000051_jpg.rf.48d5ef95e8db6b59a8da7fa2895f5150.jpg",
+        "external_split": "train",
+        "cardd_file": "000051.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 1
+      },
+      {
+        "external_file": "001203_jpg.rf.dabc54ffaff46cfed767958678df7770.jpg",
+        "external_split": "train",
+        "cardd_file": "001203.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "003134_jpg.rf.41b029528d46f52e650dc0e9b467fcad.jpg",
+        "external_split": "train",
+        "cardd_file": "003134.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "001262_jpg.rf.e39c5e46eedff5ec29806de0a0c9d898.jpg",
+        "external_split": "train",
+        "cardd_file": "001262.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000617_jpg.rf.3f5d450931121456bc2d978bda681bdb.jpg",
+        "external_split": "train",
+        "cardd_file": "000617.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000063_jpg.rf.af9e281e8d02f5e625031f57544ee109.jpg",
+        "external_split": "train",
+        "cardd_file": "000063.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "003931_jpg.rf.a3d5e2acc20fe4b2167f7b2572321551.jpg",
+        "external_split": "train",
+        "cardd_file": "003931.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "parabrisas17_jpg.rf.551d859a70ef4925df0ca5445b94c7b5.jpg",
+        "external_split": "train",
+        "cardd_file": "002307.jpg",
+        "cardd_split": "test2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "001352_jpg.rf.48d582c06c12944c36ccef1b2cec8f8d.jpg",
+        "external_split": "train",
+        "cardd_file": "001352.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "003471_jpg.rf.aad62fe0e31bcc22780d3d887f3bd1b0.jpg",
+        "external_split": "train",
+        "cardd_file": "003471.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000053_jpg.rf.333dd5863f1b621146435df3086353e8.jpg",
+        "external_split": "train",
+        "cardd_file": "000053.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 2
+      },
+      {
+        "external_file": "001692_jpg.rf.2c66e22a652813db872c9780d28b580b.jpg",
+        "external_split": "train",
+        "cardd_file": "001692.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000979_jpg.rf.8ac10fdb3388ed95613c75446e8a3158.jpg",
+        "external_split": "train",
+        "cardd_file": "000979.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "001613_jpg.rf.eca0fb9c6a61c7983b6d9c83af273f39.jpg",
+        "external_split": "train",
+        "cardd_file": "001613.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000045_jpg.rf.9cf5eb90c6b346406934f9fc3cb57cc4.jpg",
+        "external_split": "train",
+        "cardd_file": "000045.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000070_jpg.rf.c92a7d2ad31a2ba419c14c3ede277f4f.jpg",
+        "external_split": "train",
+        "cardd_file": "000070.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "001872_jpg.rf.d2108476ee3e90901ba32a48fcacc96b.jpg",
+        "external_split": "train",
+        "cardd_file": "001872.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "001441_jpg.rf.c1a5e7c51b4d7dffed9856cf97a122f3.jpg",
+        "external_split": "train",
+        "cardd_file": "001441.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "Img226_jpg.rf.1cff2a67aa256883cc8096221d1808e4.jpg",
+        "external_split": "train",
+        "cardd_file": "002484.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 2,
+        "dhash_hamming": 1
+      },
+      {
+        "external_file": "Img226_jpg.rf.f86f7580e0ad05bbc71d6cfd6b1605e6.jpg",
+        "external_split": "train",
+        "cardd_file": "002484.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 1
+      },
+      {
+        "external_file": "003095_jpg.rf.694fc05cdcc665f7236a75f1456d6680.jpg",
+        "external_split": "train",
+        "cardd_file": "003095.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000823_jpg.rf.06d100a0c597b781928c9eac439c652d.jpg",
+        "external_split": "train",
+        "cardd_file": "000823.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "002134_jpg.rf.70c8837502198cba3a498d6e1b8609dd.jpg",
+        "external_split": "train",
+        "cardd_file": "002134.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "003002_jpg.rf.3fd537b77821f98a525f16af3948807f.jpg",
+        "external_split": "train",
+        "cardd_file": "003002.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "003105_jpg.rf.4bc5fb557480a224ed8eae074123163e.jpg",
+        "external_split": "train",
+        "cardd_file": "003105.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "Img72_jpg.rf.73ae0923123cee0c05a7278222fb3567.jpg",
+        "external_split": "train",
+        "cardd_file": "001870.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 1
+      },
+      {
+        "external_file": "002578_jpg.rf.7d70af77d639bb6baa1ca34a40a07a85.jpg",
+        "external_split": "train",
+        "cardd_file": "002578.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000234_jpg.rf.ba203601ff9a420953e273b19793d1bd.jpg",
+        "external_split": "train",
+        "cardd_file": "000234.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000287_jpg.rf.006a50bd282ff32aa803ead047257b8c.jpg",
+        "external_split": "train",
+        "cardd_file": "000287.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 1,
+        "dhash_hamming": 1
+      },
+      {
+        "external_file": "000446_jpg.rf.48d68f6276338fa165bdbcd172f8c605.jpg",
+        "external_split": "train",
+        "cardd_file": "000446.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000628_jpg.rf.2d62b8284b2caebd6df61c9a4a33d186.jpg",
+        "external_split": "train",
+        "cardd_file": "000628.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 2,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "001676_jpg.rf.49a2fd6658a82612923e268e03225660.jpg",
+        "external_split": "train",
+        "cardd_file": "001676.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "002963_jpg.rf.664fff7628b8965133d8f85ba9565ec9.jpg",
+        "external_split": "train",
+        "cardd_file": "002963.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "001726_jpg.rf.72a39316b701c56f78c132690d28da98.jpg",
+        "external_split": "train",
+        "cardd_file": "001726.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "8340581-nissan-nissan_sunny_2014-2020_xv-2017-minor_dent-dents_jpeg.rf.f0a1772d9f5eaa6f133ca576e9fa6b83.jpg",
+        "external_split": "train",
+        "cardd_file": "002051.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 28,
+        "dhash_hamming": 4
+      },
+      {
+        "external_file": "glass13_jpg.rf.3a8c7f676744e6d441ff7e86f502e667.jpg",
+        "external_split": "train",
+        "cardd_file": "003173.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 1
+      },
+      {
+        "external_file": "002013_jpg.rf.61de222de23634b876cb8a61fe99550a.jpg",
+        "external_split": "train",
+        "cardd_file": "002013.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "001323_jpg.rf.6c0b492fb4654c98b68de1b3624870db.jpg",
+        "external_split": "train",
+        "cardd_file": "001323.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "Img79_jpg.rf.eb98cbb747a98875446b1b0fee6fbe15.jpg",
+        "external_split": "train",
+        "cardd_file": "002534.jpg",
+        "cardd_split": "test2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 2,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000819_jpg.rf.7b56249e19e33134ba04cf4aa0a9b612.jpg",
+        "external_split": "train",
+        "cardd_file": "000819.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 2
+      },
+      {
+        "external_file": "000727_jpg.rf.95a989dc352430b2560e7763ce7cb349.jpg",
+        "external_split": "train",
+        "cardd_file": "000727.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 1
+      },
+      {
+        "external_file": "002681_jpg.rf.157dfb2bd90ecca0ca3cc16f116b945c.jpg",
+        "external_split": "train",
+        "cardd_file": "002681.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000027_jpg.rf.d57ba5398f7aeacc1dfbb584ce2425c4.jpg",
+        "external_split": "train",
+        "cardd_file": "000027.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      },
+      {
+        "external_file": "000027_jpg.rf.d57ba5398f7aeacc1dfbb584ce2425c4.jpg",
+        "external_split": "train",
+        "cardd_file": "002615.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 27,
+        "dhash_hamming": 4
+      },
+      {
+        "external_file": "001092_jpg.rf.3524ab20850a8a30b593c095444cd9e9.jpg",
+        "external_split": "train",
+        "cardd_file": "001092.jpg",
+        "cardd_split": "train2017",
+        "kind": "near_phash_dhash",
+        "phash_hamming": 0,
+        "dhash_hamming": 0
+      }
+    ]
+  },
+  "cross_dataset_duplicates": {
+    "count": 0,
+    "examples": []
+  },
+  "notes": [
+    "Visual semantic mask-quality assessment is UNVERIFIED: agent did not manually inspect every image; contact sheets + heuristics were generated.",
+    "Embedding near-duplicate check NOT RUN (no embedding model/dependency added).",
+    "Roboflow download-group splits treated as source grouping only; all admitted external images would be train-only candidates."
+  ]
+}

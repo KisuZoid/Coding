@@ -180,3 +180,83 @@ No implementation task is outstanding. Suggested next steps, in order of value:
    (no archive tree exists; ADR 0015).
 3. Research: lock the RQ2 confidence-honesty operational definition, add a
    third controlled seed, and decide whether to run the frozen test split.
+
+## Capstone2 — 2026-12-14 — third architecture
+
+- Completed §3.4. Both MiT candidates passed five-epoch, batch-four AMP smoke runs. ADR 0016 selects B1 for seeds 42, 1337 and 2024.
+- Created the SegFormer model, offline Colab package builder and guide, ADR 0016 and SegFormer checkpoint tests. Updated training, evaluation, inference, the model catalogue and contracts, selector coverage, and the weights ignore rule.
+- Verified the unpacked training archive with network access blocked. New checkpoints preserve EMA inference values separately from raw optimizer-matched parameters.
+- Next experiment: run the three controlled CarDD arms on Colab and review the checkpoints and run records. Release the planned catalogue entry after the seed-42 result is available. Final checkpoints, comparative scores and a registry result for SegFormer await those runs.
+
+## Capstone2 — 2026-12-14 — bounded Colab fine-tuning
+
+- Completed §3.5. The optional packaged sweep defines five SegFormer-B1 trials that vary one factor at a time. Budget per complete pass is 20 trial-epochs and at most 2,560 optimizer steps on a fixed CarDD training subset.
+- Added the sweep launcher, ADR 0017 and regression tests. Updated the trainer, Dice/Focal loss, Colab package builder and guide, and the experiment workflow. Completed trials store resolved settings and exploratory status.
+- The sweep awaits execution on Colab. The next task is to run the optional sweep after the controlled runs and use the validation ranking to select a recipe for full-data, multi-seed confirmation.
+
+## Capstone2 — 2026-12-14 — continuation (phase-gated, this session)
+
+Pre-flight (verified): branch `capstone2`, tag `capstone1-final` present; `ai` env OpenCV `4.13.0`; protected 5 checkpoint SHA-256s recorded to `/tmp/c1_checksums_before.txt` and re-verified unchanged after work. Baseline/full gates after fixes: `ruff check` PASS, `ruff format --check` PASS (96 files), `mypy apps/ ml/ tests/` PASS (96 files), `pytest tests/ -q -ra` PASS (`177 passed, 1 skipped, 11 warnings`).
+
+### Phase 1 — review findings (DONE)
+- F-001: isolated offline SegFormer-B1 load evidence written to `docs/review/segformer_offline_load.json` (`HF_HUB_OFFLINE=1`/`TRANSFORMERS_OFFLINE=1`; missing=0, unexpected=0, mismatched=0, matched_or_loaded=194, encoder_tensor_count=192, weight SHA-256 recorded). B0 not packaged/no B0 offline artifact. Added `tests/test_segformer.py::test_offline_mit_b1_load_has_zero_mismatch`.
+- F-003: `ml/training/colab_sweep.py` now reuses a trial only when record is complete (config+git_revision match, epochs_detail length==epochs, valid best miou/epoch) and `best_checkpoint.pt` exists and loads; incomplete/interrupted records rerun. Added `tests/test_colab_sweep.py::test_incomplete_trial_record_is_not_reused`.
+- F-006: `ml/training/class_stats.py` no longer overwrites tracked `ml/datasets/reports/train2017_class_stats.json`; invalid/missing cache recomputes to `ml/datasets/reports/capstone2/<split>_class_stats.json`. Tracked cache confirmed unchanged by git diff. Added `tests/test_verify_cardd.py::test_class_stats_does_not_overwrite_tracked_cache`. ADR 0018 documents why old cache fails validator (sampling weights min -0.2030484838127009, max 3.0, 2382 values < 1.0; validator requires finite [1.0,3.0]) and that Capstone1 foreground class weights match all 5 run records.
+
+### Phase 2 — status checklist (DONE)
+- Wrote `docs/review/STATUS_CHECKLIST.md` with DONE/PARTIAL/NOT STARTED evidence. Key gaps: compare_runs.py missing; ablation records missing; small-damage slice not in training run records (only evaluation_summary.json); no fresh 5-epoch Capstone2 smoke matrix for baseline/hybrid/SegFormer; B0 not packaged; normalisation path consistency not fully audited.
+
+### Phase 3 — external dataset audit (DONE, STOP for approval)
+- Audited downloaded raw datasets in `datasets/external/` (untouched): `ai_proyect_car_damages_seg` (CC BY 4.0, 2357 images/6619 anns, 640x640 stretch+augs per README), `car_damage_1` (BY-NC-SA 4.0, 4658/11805), `car_damage_2` (CC BY 4.0, 1486/418, no valid split). Wrote `ml/datasets/reports/capstone2/<name>/audit.json` + contact sheets (random 50 + worst 20) and `ml/datasets/reports/capstone2/audit_summary.json`.
+- Findings: ai_proyect has 323 near-duplicate/leakage matches vs CarDD including 13 val/test leaks (hard blocker), duplicate annotation IDs, augmentation/duplicate groups, mixed/ambiguous classes. car_damage_1 has coarse/non-CarDD labels + BY-NC-SA licence constraint, duplicate IDs, 0 CarDD leaks by bounded check. car_damage_2 has 2444 missing masks/bboxes, opaque labels, 0 leaks by bounded check.
+- No dataset admitted. No `cardd_v2` built. Class mapping proposal recorded as candidates/excludes only; no labels remapped.
+- UNVERIFIED: visual semantic mask-quality beyond contact sheets/heuristics; embedding near-duplicate check not run; full cross-dataset near-duplicate check not completed; licence/legal compatibility beyond README text.
+- **STOP:** waiting for user reply `approved` before Phase 4.
+
+### Phase 4 — build cardd_v2 (BLOCKED for augmentation; control built)
+- External augmentation NOT admitted (all 3 audited datasets reject-recommended; no explicit admission/cleanup rules). No external images/labels merged.
+- Built local CarDD-only `datasets/cardd_v2/` control (gitignored): val/test/train point to original CarDD splits, annotations copied unchanged, `manifest.json` records no admitted external datasets. Report: `ml/datasets/reports/capstone2/cardd_v2/REPORT.md`.
+- Added `ml/datasets/dataset_paths.py`; train/eval accept `--dataset cardd|cardd_v2` and record `dataset_version`.
+
+### Phase 5 — accuracy work / smokes (PARTIAL, CarDD-only)
+- Added `ml/evaluation/compare_runs.py` (run/eval summary comparison). `evaluate_run.py` now mirrors key eval metrics (incl. small-damage slice) into `run_record.json["evaluation"]` when evaluation is run; eval summary path aligned to `evaluation/evaluation_summary.json`.
+- Ran 5-epoch smoke-only checks (batch 4, grad accum 1, AMP/CUDA, 16 train/8 val, seed 42, CarDD-only, smoke labels not registered): `smoke_c2_phase5_baseline`, `smoke_c2_phase5_hybrid`, `smoke_c2_phase5_segformer` (local mit-b1 weights). All EXPLORATORY; no quality claim.
+- Not done: admitted augmented `cardd_v2` training, ablation records, EMA/flip-TTA changes.
+
+### Phase 6 — packaging/docs/gates (PARTIAL)
+- Updated `docs/colab/COLAB_GUIDE.md` with `--dataset` usage and smoke/compare commands; updated `scripts/package_for_colab.py` manifest for new files.
+- Gates after changes: ruff PASS, ruff format PASS, mypy PASS, pytest PASS (`181 passed, 1 skipped, 12 warnings`). Capstone1 5 checkpoint SHA-256s unchanged.
+- Not done: commit/tag/push (forbidden), full Colab run, frontend checks (not changed by this pass), any external-dataset admission.
+
+### Files created/changed this session
+- Created: `docs/review/segformer_offline_load.json`, `docs/review/STATUS_CHECKLIST.md`, `docs/decisions/0018-capstone2-class-stats-cache-and-research-deps.md`, `ml/datasets/reports/capstone2/*` audit JSONs/contact sheets/summary.
+- Changed: `ml/training/class_stats.py`, `ml/training/colab_sweep.py`, `ml/training/train.py` (atomic_json_write export/use), `tests/test_segformer.py`, `tests/test_colab_sweep.py`, `tests/test_verify_cardd.py`, `docs/colab/COLAB_GUIDE.md`.
+- Protected evidence unchanged (checksums OK; no diff to protected paths).
+
+## Capstone2 — 2026-12-16 — Colab handoff
+
+- Curated CarDD v2 corrects 25 train-only COCO area fields. The controlled and improved arms exclude audited external exports. The optional exploratory manifest uses 558 deduplicated weak-label images.
+- Training records the configured ablation, dataset manifest hash, EMA usage, per-class metrics and the small-damage validation slice. Evaluation supports explicit split selection. Colab packaging includes the launcher and the single training guide.
+- The remaining user task is to run the controlled tiers in Colab, select by validation and return the run records, checkpoints and evaluation outputs.
+
+## Capstone2 — 2026-12-16 — local accuracy evidence
+
+- Reproduced all five historical validation scores from saved EMA shadows. Measured plain, TTA, ensembles, calibration, and cross-fitted decision rules on validation only. Adopted evaluation-only replay flags where both halves cleared the predeclared bar.
+- Completed eight-image memorization tests, the 640-pixel AMP matrix, optimizer/loss/sampler audits, and the separate train-only label-review candidates.
+- Prepared the additional Colab ablations. Next, run the controlled reference and the isolated sampling/weight interventions first, then review the train-only candidates. No final test metrics were produced.
+
+## Capstone2 — 2026-12-16 — default hybrid EMA replay
+
+- Completed the validation-only default hybrid EMA replay. Multiscale flip passed both original 405-image halves. Horizontal flip was within noise under the two-half rule. [Replay results](docs/review/default_hybrid_ema_tta.md)
+
+## Capstone2 — Optional default hybrid EMA evaluation
+
+- Added `--ema-multi-scale-tta` as an opt-in validation mode for the verified default hybrid archive. Its separate evaluation summary records EMA and TTA provenance. The Colab guide contains the replay command.
+
+## Capstone2 — All-four restored EMA comparison
+
+- Completed the validation replay on the original two halves. The ensemble passed against plain hybrid EMA and remained within noise against hybrid EMA multiscale. [Paired results](docs/review/all_four_ema_ensemble.md)
+
+## Capstone2 — Optional all-four EMA evaluation
+
+- Added `--ema-all-four-ensemble` for validation replay with separate member provenance and the prior within-noise verdict against EMA multiscale. The Colab guide includes the command.
