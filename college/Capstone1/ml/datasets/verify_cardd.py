@@ -33,9 +33,11 @@ def original_image_keys(root: Path, split: str) -> list[tuple[int, str]]:
     return [(row["id"], row["file_name"]) for row in json.loads(raw)["images"]]
 
 
-def verify_held_out(root: Path) -> dict[str, int]:
+def verify_held_out(
+    root: Path, splits: tuple[str, ...] = ("val2017", "test2017")
+) -> dict[str, int]:
     counts = {}
-    for split in ("val2017", "test2017"):
+    for split in splits:
         expected = original_image_keys(root, split)
         dataset = CarddInstanceSegDataset(root, split)
         if dataset.image_keys() != expected:
@@ -105,10 +107,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", required=True, type=Path)
     parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument(
+        "--training-only",
+        action="store_true",
+        help="verify train and validation without opening test",
+    )
     parser.add_argument("--original-root", type=Path, help="original pool for curated CarDD v2")
     args = parser.parse_args()
     root = args.data_root
-    held_out = verify_held_out(root)
+    held_splits = ("val2017",) if args.training_only else ("val2017", "test2017")
+    held_out = verify_held_out(root, held_splits)
     expected = original_image_keys(args.original_root or root, "train2017")
     train_path = root / "annotations/instances_train2017.json"
     train_hash = hashlib.sha256(train_path.read_bytes()).hexdigest()
@@ -129,7 +137,7 @@ def main() -> None:
     start = time.monotonic()
     result = verify_epoch(loader, expected, TARGET_SIZE)
     elapsed = time.monotonic() - start
-    if verify_held_out(root) != held_out:
+    if verify_held_out(root, held_splits) != held_out:
         raise ValueError("held-out split lists changed during verification")
     print(
         json.dumps(
@@ -144,7 +152,8 @@ def main() -> None:
                 "train2017": result,
                 "epoch_seconds": round(elapsed, 2),
                 "held_out_images": held_out,
-                "annotation_sha256": {**ORIGINAL_SHA256, "train2017": train_hash},
+                "annotation_sha256": {split: ORIGINAL_SHA256[split] for split in held_splits}
+                | {"train2017": train_hash},
             },
             indent=2,
         )

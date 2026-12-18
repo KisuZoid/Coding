@@ -61,16 +61,21 @@ def restore_ema_shadow(model: torch.nn.Module, checkpoint: Mapping[str, object])
 class SoftmaxEnsemble(torch.nn.Module):
     """Return log probabilities for an equal-weight average of member softmax outputs."""
 
-    def __init__(self, models: list[torch.nn.Module]) -> None:
+    def __init__(
+        self, models: list[torch.nn.Module], temperatures: list[float] | None = None
+    ) -> None:
         super().__init__()
         self.models = torch.nn.ModuleList(models)
+        self.temperatures = temperatures if temperatures is not None else [1.0] * len(models)
+        if len(self.temperatures) != len(models):
+            raise ValueError("Expected one temperature per ensemble member")
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         probabilities = []
-        for model in self.models:
+        for model, temperature in zip(self.models, self.temperatures, strict=True):
             output = model(x)
             logits = output[0] if isinstance(output, tuple | list) else output
-            probabilities.append(logits.float().softmax(1))
+            probabilities.append((logits.float() / temperature).softmax(1))
         return torch.stack(probabilities).mean(0).clamp_min(1e-30).log()
 
 

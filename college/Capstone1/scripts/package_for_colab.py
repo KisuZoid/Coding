@@ -29,6 +29,8 @@ CODE = (
     "ml/evaluation/__init__.py",
     "ml/evaluation/compare_runs.py",
     "ml/evaluation/metrics.py",
+    "ml/evaluation/paired.py",
+    "ml/evaluation/resolution.py",
     "ml/evaluation/calibration.py",
     "ml/evaluation/capstone1_checkpoints.py",
     "ml/evaluation/small_damage.py",
@@ -45,9 +47,16 @@ CODE = (
     "ml/training/colab_sweep.py",
     "ml/training/ablation_plan.json",
     "ml/training/colab_runs.py",
+    "ml/training/colab_timing.py",
+    "ml/training/compose_winners.py",
+    "ml/training/label_overrides.py",
+    "ml/datasets/reports/capstone2/label_overrides.json",
     "ml/training/data_policy.py",
     "docs/colab/COLAB_GUIDE.md",
     "docs/colab/TRAINING.md",
+    "docs/review/arm_priority.md",
+    "docs/review/smoke_matrix.md",
+    "ml/datasets/reports/capstone2/label_qa/README.md",
 )
 WEIGHTS = {
     "weights/mit-b1/LICENSE": "f549820c06519e3105e5174a2fd7285224ffd2268a7f879a843b1a255fd04a61",
@@ -86,10 +95,12 @@ def pack_data(output: Path, name: str, files: list[tuple[Path, str]]) -> None:
     describe(output / name)
 
 
-def original_files() -> list[tuple[Path, str]]:
+def original_files(
+    splits: tuple[str, ...] = ("train2017", "val2017", "test2017"),
+) -> list[tuple[Path, str]]:
     root = ROOT / "datasets" / "CarDD_COCO"
     files = []
-    for split in ("train2017", "val2017", "test2017"):
+    for split in splits:
         filename = f"instances_{split}.json"
         manifest = root / "annotations" / filename
         files.append((manifest, f"datasets/CarDD_COCO/annotations/{filename}"))
@@ -123,7 +134,10 @@ def external_files() -> list[tuple[Path, str]]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--include-data", action="store_true")
+    dataset = parser.add_mutually_exclusive_group()
+    dataset.add_argument("--include-data", action="store_true")
+    dataset.add_argument("--include-train-val", action="store_true")
+    dataset.add_argument("--include-final-test", action="store_true")
     parser.add_argument("--include-external", action="store_true")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "dist/colab")
     args = parser.parse_args()
@@ -150,6 +164,14 @@ def main() -> None:
     describe(output)
     if args.include_data:
         pack_data(output.parent, "autoinspect-cardd.zip", original_files())
+    if args.include_train_val:
+        pack_data(
+            output.parent,
+            "autoinspect-cardd-train-val.zip",
+            original_files(("train2017", "val2017")),
+        )
+    if args.include_final_test:
+        pack_data(output.parent, "autoinspect-cardd-final-test.zip", original_files(("test2017",)))
     if args.include_external:
         pack_data(output.parent, "autoinspect-cardd-exploratory.zip", external_files())
 

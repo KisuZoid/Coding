@@ -26,6 +26,7 @@ Example (`ai` env):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -41,7 +42,13 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from ml.datasets.dataset_paths import dataset_version, resolve_data_root  # noqa: E402
-from ml.evaluation.calibration import reliability_counts, summarize_calibration  # noqa: E402
+from ml.evaluation.calibration import (  # noqa: E402
+    CrossFitTemperature,
+    checked_temperature,
+    reliability_counts,
+    selective_risk,
+    summarize_calibration,
+)
 from ml.evaluation.capstone1_checkpoints import (  # noqa: E402
     ADOPTED_ENSEMBLES,
     ADOPTED_MULTISCALE,
@@ -65,7 +72,9 @@ from ml.evaluation.metrics import (  # noqa: E402
     per_class_precision,
     per_class_recall,
 )
+from ml.evaluation.resolution import evaluation_logits  # noqa: E402
 from ml.evaluation.small_damage import (  # noqa: E402
+    SizeMetrics,
     SmallDamageSlice,
     instance_areas_by_image_id,
     quantile_area,
@@ -133,6 +142,12 @@ def evaluate_split(
     small_slice: SmallDamageSlice,
     areas_by_id: dict[int, list[float]],
     flip_tta: bool = False,
+    *,
+    size_metrics: SizeMetrics | None = None,
+    per_image_path: Path | None = None,
+    eval_size: int | str = 512,
+    temperature: float = 1.0,
+    crossfit: bool = False,
 ) -> dict[str, Any]:
     """Full metrics + small-damage slice over one split."""
     model.eval()
@@ -141,17 +156,27 @@ def evaluate_split(
     correct, n_pixels = 0, 0
     calibration = []
     image_confusions = []
+    image_ids: list[int] = []
+    image_names: list[str] = []
+    legacy_confusions = []
+    fitter = CrossFitTemperature() if crossfit else None
 
     for batch in loader:
         images = batch["image"].to(device)
         masks = batch["masks"]
         labels = batch["labels"]
         targets = aggregate_targets(masks, labels, num_classes).to(device)
-        logits = predict_logits(model, images, flip_tta)
+        logits = evaluation_logits(
+            images, batch.get("native"), eval_size, lambda x: predict_logits(model, x, flip_tta)
+        )
         pred_classes = logits.argmax(dim=1)
         target_classes = targets.argmax(dim=1)
 
-        confidence = logits.softmax(dim=1).amax(dim=1)
+        confidence = (logits / temperature).softmax(1).gather(1, pred_classes[:, None])[:, 0]
+        if fitter is not None:
+            fitter.update(logits, pred_classes, target_classes)
+        image_ids.extend(batch["image_id"].tolist())
+        image_names.extend(batch["file_name"])
         for p, y, score in zip(pred_classes, target_classes, confidence, strict=True):
             image_cm = confusion_matrix(p, y, num_classes).long()
             image_confusions.append(image_cm.cpu().numpy())
@@ -167,9 +192,18 @@ def evaluate_split(
                 small_slice.small_mask(masks[i].numpy(), areas[: masks[i].shape[0]]),
                 labels[i][: masks[i].shape[0]].numpy(),
             ).to(device)
-            small_conf += (
-                confusion_matrix(pred_classes[i], small_target, num_classes).to(device).long()
-            )
+            small_cm = confusion_matrix(pred_classes[i], small_target, num_classes).long()
+            small_conf += small_cm
+            if per_image_path is not None:
+                legacy_confusions.append(small_cm.cpu().numpy())
+            if size_metrics is not None:
+                size_metrics.update(
+                    pred_classes[i].cpu().numpy(),
+                    target_classes[i].cpu().numpy(),
+                    masks[i].numpy(),
+                    labels[i].numpy(),
+                    areas,
+                )
 
     conf = conf.cpu()
     small_conf = small_conf.cpu()
@@ -200,11 +234,26 @@ def evaluate_split(
         "n_pixels": float(n_pixels),
     }
     summary.update(small_damage_summary(small_conf))
+    summary["legacy_small_damage_foreground_miou"] = summary["small_mean_iou"]
+    if size_metrics is not None:
+        summary["small_damage_v2"] = size_metrics.summary()
     if calibration:
-        summary["calibration"] = summarize_calibration(
-            np.stack(calibration),
-            np.stack(image_confusions),
-        )
+        bins, matrices = np.stack(calibration), np.stack(image_confusions)
+        summary["calibration"] = summarize_calibration(bins, matrices)
+        summary["selective_prediction"] = selective_risk(bins, matrices)
+        if fitter is not None:
+            summary["temperature_crossfit"] = fitter.summarize(matrices, image_names)
+        if per_image_path is not None:
+            per_image_path.parent.mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(
+                per_image_path,
+                split="val2017",
+                image_ids=image_ids,
+                image_names=image_names,
+                cm=matrices,
+                bins=bins,
+                sm=np.stack(legacy_confusions),
+            )
     return summary
 
 
@@ -222,17 +271,23 @@ def write_examples(
     examples_dir: Path,
     label: str,
     flip_tta: bool = False,
+    *,
+    eval_size: int | str = 512,
 ) -> list[dict[str, Any]]:
     """Write montage images (original / GT / prediction / overlay) for a sample."""
     examples_dir.mkdir(parents=True, exist_ok=True)
     model.eval()
     written = 0
+    if num_examples <= 0:
+        return []
     for batch in loader:
         images = batch["image"].to(device)
         masks = batch["masks"]
         labels = batch["labels"]
         targets = aggregate_targets(masks, labels, num_classes).to(device)
-        logits = predict_logits(model, images, flip_tta)
+        logits = evaluation_logits(
+            images, batch.get("native"), eval_size, lambda x: predict_logits(model, x, flip_tta)
+        )
         pred_classes = logits.argmax(dim=1).cpu()
         for i in range(images.shape[0]):
             if written >= num_examples:
@@ -305,6 +360,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-size", type=int, default=2)
     advanced = parser.add_mutually_exclusive_group()
     advanced.add_argument("--multi-scale-tta", action="store_true")
+    parser.add_argument("--ema-weights", action="store_true", help="plain restored archive EMA")
     advanced.add_argument(
         "--ema-multi-scale-tta",
         action="store_true",
@@ -317,6 +373,13 @@ def parse_args() -> argparse.Namespace:
     )
     advanced.add_argument("--ensemble", choices=ADOPTED_ENSEMBLES)
     parser.add_argument("--amp", action="store_true", help="CUDA FP16 inference for study replay")
+    parser.add_argument("--eval-size", default="512", help="native or a multiple of 32")
+    parser.add_argument("--save-per-image", action="store_true", help="validation only")
+    temperatures = parser.add_mutually_exclusive_group()
+    temperatures.add_argument("--temperature", type=float)
+    temperatures.add_argument("--temperature-sidecar", type=Path)
+    temperatures.add_argument("--fit-temperature", action="store_true", help="validation only")
+    parser.add_argument("--member-temperatures", type=Path, help="JSON map by ensemble member")
     parser.add_argument("--output-dir", type=Path, help="override evaluation artefact directory")
     parser.add_argument("--split", choices=["val2017", "test2017"], default="val2017")
     parser.add_argument("--flip-tta", action=argparse.BooleanOptionalAction, default=None)
@@ -336,9 +399,16 @@ def parse_args() -> argparse.Namespace:
 
 
 def load_ensemble(
-    directory: Path, name: str, device: torch.device, *, restore_ema: bool = False
+    directory: Path,
+    name: str,
+    device: torch.device,
+    *,
+    restore_ema: bool = False,
+    temperatures: dict[str, float] | None = None,
 ) -> tuple[SoftmaxEnsemble, list[dict[str, Any]]]:
-    models = []
+    if temperatures is not None and set(temperatures) != set(ENSEMBLES[name]):
+        raise ValueError("Member temperature keys must exactly match the ensemble")
+    models: list[torch.nn.Module] = []
     members: list[dict[str, Any]] = []
     for label in ENSEMBLES[name]:
         path = directory / label / "best_checkpoint.pt"
@@ -351,22 +421,48 @@ def load_ensemble(
             model = HybridSegmentation(pretrained=False)
         else:
             raise ValueError(f"Unexpected ensemble architecture: {arch}")
+        config = data.get("config", {})
+        normalize = config.get("imagenet_normalize", False)
+        # Hash-pinned archived members all used the historical [0, 1] input.
+        if normalize is not False or not isinstance(model, ResNet34UNet | HybridSegmentation):
+            raise ValueError(f"Unexpected ImageNet normalisation for archived member {label}")
+        model.encoder.imagenet_normalize = normalize
+        temperature = checked_temperature(float(temperatures[label])) if temperatures else 1.0
+        member = {
+            "label": label,
+            "checkpoint_sha256": CHECKPOINTS[label],
+            "imagenet_normalize": normalize,
+            "temperature": temperature,
+            "weights_source": "restored_ema_shadow" if restore_ema else "checkpoint_model_state",
+        }
         if restore_ema:
-            members.append(
-                {
-                    "label": label,
-                    "checkpoint_sha256": CHECKPOINTS[label],
-                    "ema_shadow_tensors": restore_ema_shadow(model, data),
-                }
-            )
+            member["ema_shadow_tensors"] = restore_ema_shadow(model, data)
         else:
             model.load_state_dict(data["model_state"], strict=True)
+        members.append(member)
         models.append(model.to(device))
-    return SoftmaxEnsemble(models), members
+    return SoftmaxEnsemble(models, [item["temperature"] for item in members]), members
 
 
 def main() -> None:
     args = parse_args()
+    if args.eval_size != "native":
+        if not args.eval_size.isdigit() or int(args.eval_size) < 32 or int(args.eval_size) % 32:
+            raise SystemExit("--eval-size must be native or a positive multiple of 32")
+        args.eval_size = int(args.eval_size)
+    if args.fit_temperature and args.split != "val2017":
+        raise SystemExit("--fit-temperature is restricted to validation")
+    if args.save_per_image and args.split != "val2017":
+        raise SystemExit("--save-per-image is restricted to validation")
+    temperature = 1.0 if args.temperature is None else args.temperature
+    calibration_sidecar: dict[str, Any] = {}
+    if args.temperature_sidecar:
+        calibration_sidecar = json.loads(args.temperature_sidecar.read_text())
+        temperature = calibration_sidecar["temperature"]
+    temperature = checked_temperature(float(temperature))
+    member_temperatures = (
+        json.loads(args.member_temperatures.read_text()) if args.member_temperatures else None
+    )
     args.data_root = resolve_data_root(
         str(args.data_root) if args.data_root else None, args.dataset
     )
@@ -401,6 +497,16 @@ def main() -> None:
         if run_dir.name not in ADOPTED_MULTISCALE:
             raise SystemExit("Multiscale replay is limited to validated historical checkpoints")
         verify_checkpoint(ckpt_path, run_dir.name)
+    if args.ema_weights:
+        if run_dir.name not in CHECKPOINTS or ensemble or multiscale:
+            raise SystemExit(
+                "--ema-weights requires one verified legacy archive without multiscale"
+            )
+        verify_checkpoint(ckpt_path, run_dir.name)
+        weights_source = "restored_ema_shadow"
+        examples_dir = args.output_dir or (run_dir.parent / f"analysis_{run_dir.name}_ema_plain")
+    if member_temperatures is not None and not ensemble:
+        raise SystemExit("--member-temperatures requires an ensemble")
     if ensemble and run_dir.name != DEFAULT:
         raise SystemExit(f"Use {DEFAULT} as the ensemble reference run")
     if args.ema_all_four_ensemble:
@@ -419,12 +525,17 @@ def main() -> None:
         raise SystemExit("--amp requires CUDA")
     probe = CarddInstanceSegDataset(args.data_root, "val2017", limit=1)
     num_classes = max(probe.category_ids()) + 1
+    restore_single_ema = args.ema_multi_scale_tta or args.ema_weights
     ema_shadow_tensors = None
     members: list[dict[str, Any]] = []
     model: torch.nn.Module
     if ensemble:
         model, members = load_ensemble(
-            run_dir.parent, ensemble, device, restore_ema=args.ema_all_four_ensemble
+            run_dir.parent,
+            ensemble,
+            device,
+            restore_ema=args.ema_all_four_ensemble,
+            temperatures=member_temperatures,
         )
         flip_tta = False
         if not args.ema_all_four_ensemble:
@@ -432,8 +543,8 @@ def main() -> None:
     else:
         ckpt = torch.load(
             ckpt_path,
-            map_location="cpu" if args.ema_multi_scale_tta else device,
-            weights_only=args.ema_multi_scale_tta,
+            map_location="cpu" if restore_single_ema else device,
+            weights_only=restore_single_ema,
         )
         base = args.base if args.base is not None else int(ckpt.get("base", 32))
 
@@ -448,7 +559,7 @@ def main() -> None:
             model = HybridSegmentation(num_classes=num_classes, pretrained=False).to(device)
         else:
             model = CarddUNet(num_classes=num_classes, base=base).to(device)
-        if args.ema_multi_scale_tta:
+        if restore_single_ema:
             ema_shadow_tensors = restore_ema_shadow(model, ckpt)
         else:
             model.load_state_dict(ckpt["model_state"])
@@ -464,6 +575,7 @@ def main() -> None:
 
     threshold = quantile_area(0.25, str(args.data_root))  # train-split p25
     slice_ = SmallDamageSlice(threshold)
+    p75 = quantile_area(0.75, str(args.data_root))
 
     results: dict[str, Any] = {
         "git_revision": git_revision(),
@@ -479,36 +591,91 @@ def main() -> None:
         "weights_source": weights_source,
         "ensemble": ensemble,
         "amp": args.amp,
+        "batch_size": args.batch_size,
+        "eval_size": args.eval_size,
+        "temperature": temperature,
+        "temperature_sidecar": str(args.temperature_sidecar) if args.temperature_sidecar else None,
     }
     if ema_shadow_tensors is not None:
         mode_info["ema_shadow_tensors"] = ema_shadow_tensors
-        mode_info["checkpoint_sha256"] = CHECKPOINTS[DEFAULT]
-    if args.ema_all_four_ensemble:
+        mode_info["checkpoint_sha256"] = CHECKPOINTS[run_dir.name]
+    if members:
         mode_info["ensemble_members"] = members
+    if args.ema_all_four_ensemble:
         mode_info["prior_validation_comparison"] = {
             "reference": "default_hybrid_ema_multiscale",
             "metric": "foreground_miou",
             "verdict": "within_noise",
             "report": "docs/review/all_four_ema_ensemble.md",
         }
+    if args.fit_temperature or calibration_sidecar.get("checkpoint_sha256"):
+        with ckpt_path.open("rb") as stream:
+            checkpoint_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if calibration_sidecar and calibration_sidecar["checkpoint_sha256"] != checkpoint_digest:
+            raise ValueError("Temperature sidecar was fitted for a different checkpoint")
+    else:
+        checkpoint_digest = None
+    recorded_mode = calibration_sidecar.get("evaluation_mode", {})
+    for key in ("weights_source", "tta_mode", "ensemble", "eval_size", "ensemble_members"):
+        if key in recorded_mode and recorded_mode[key] != mode_info.get(key):
+            raise ValueError(f"Temperature sidecar was fitted for a different {key}")
     results.update(mode_info)
     for split in (args.split,):
-        ds = CarddInstanceSegDataset(args.data_root, split, limit=args.limit)
+        ds = CarddInstanceSegDataset(
+            args.data_root, split, limit=args.limit, include_native=args.eval_size == "native"
+        )
         loader = torch.utils.data.DataLoader(
             ds, batch_size=args.batch_size, shuffle=False, num_workers=0, collate_fn=collate_seg
         )
         areas = instance_areas_by_image_id(args.data_root, split)
         with torch.autocast(device.type, enabled=args.amp, dtype=torch.float16):
-            summary = evaluate_split(loader, model, device, num_classes, slice_, areas, flip_tta)
+            summary = evaluate_split(
+                loader,
+                model,
+                device,
+                num_classes,
+                slice_,
+                areas,
+                flip_tta,
+                size_metrics=SizeMetrics(threshold, p75),
+                eval_size=args.eval_size,
+                per_image_path=(
+                    examples_dir / "val2017_per_image.npz" if args.save_per_image else None
+                ),
+                temperature=temperature,
+                crossfit=args.fit_temperature,
+            )
             write_examples(
-                loader, model, device, num_classes, args.num_examples, examples_dir, split, flip_tta
+                loader,
+                model,
+                device,
+                num_classes,
+                args.num_examples,
+                examples_dir,
+                split,
+                flip_tta,
+                eval_size=args.eval_size,
             )
         summary.update(mode_info, n_images=float(len(ds)))
         results[split] = summary
+        if args.fit_temperature:
+            examples_dir.mkdir(parents=True, exist_ok=True)
+            fit = summary["temperature_crossfit"]
+            sidecar = {
+                "temperature": fit["full_validation_temperature"],
+                "fit": "full validation after split-half cross-fit",
+                "checkpoint": str(ckpt_path),
+                "checkpoint_sha256": checkpoint_digest,
+                "evaluation_mode": mode_info,
+                "validation_size": len(ds),
+            }
+            (examples_dir / "temperature.json").write_text(
+                json.dumps(sidecar, indent=2) + "\n", encoding="utf-8"
+            )
 
     out = examples_dir / "evaluation_summary.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    if out.is_file() and not (args.ema_multi_scale_tta or args.ema_all_four_ensemble):
+    if out.is_file() and not (restore_single_ema or args.ema_all_four_ensemble):
         previous = json.loads(out.read_text(encoding="utf-8"))
         other = "test2017" if args.split == "val2017" else "val2017"
         if other in previous:
@@ -537,7 +704,22 @@ def main() -> None:
             for split in (args.split,):
                 split_result = results.get(split)
                 if isinstance(split_result, dict):
-                    evaluation[split] = {
+                    alternate = (
+                        args.output_dir is not None
+                        or args.eval_size != 512
+                        or temperature != 1.0
+                        or multiscale
+                        or ensemble is not None
+                    )
+                    destination = evaluation
+                    if alternate:
+                        destination = evaluation.setdefault("modes", {}).setdefault(
+                            str(examples_dir), {}
+                        )
+                    destination[split] = {
+                        **mode_info,
+                        "small_damage_v2": split_result.get("small_damage_v2"),
+                        "selective_prediction": split_result.get("selective_prediction"),
                         "foreground_miou": split_result.get("mean_iou"),
                         "foreground_mdice": split_result.get("mean_dice"),
                         "small_damage_foreground_miou": split_result.get("small_mean_iou"),

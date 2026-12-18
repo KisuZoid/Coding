@@ -1,0 +1,220 @@
+{
+  "device": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "shape": [
+    512,
+    512
+  ],
+  "batch": 2,
+  "amp": "CUDA FP16",
+  "validation_images": [
+    [
+      311,
+      "000311.jpg"
+    ],
+    [
+      321,
+      "000321.jpg"
+    ],
+    [
+      1728,
+      "001728.jpg"
+    ],
+    [
+      1759,
+      "001759.jpg"
+    ],
+    [
+      2579,
+      "002579.jpg"
+    ],
+    [
+      2779,
+      "002779.jpg"
+    ],
+    [
+      3084,
+      "003084.jpg"
+    ],
+    [
+      3432,
+      "003432.jpg"
+    ]
+  ],
+  "profiles": {
+    "final60_baseline_seed42": {
+      "median_ms_per_image": 15.795911749933111,
+      "allocated_mb": 543.53664,
+      "reserved_mb": 666.894336
+    },
+    "final60_baseline_seed42_flip": {
+      "median_ms_per_image": 31.05304525001884,
+      "allocated_mb": 565.425664,
+      "reserved_mb": 666.894336
+    },
+    "final60_baseline_seed42_multi": {
+      "median_ms_per_image": 100.28429324995614,
+      "allocated_mb": 776.631808,
+      "reserved_mb": 1035.993088
+    },
+    "final60_baseline_seed42_ema": {
+      "median_ms_per_image": 15.43948150003871,
+      "allocated_mb": 543.53664,
+      "reserved_mb": 666.894336
+    },
+    "final60_baseline_seed1337": {
+      "median_ms_per_image": 15.450976500005709,
+      "allocated_mb": 545.240576,
+      "reserved_mb": 671.08864
+    },
+    "final60_baseline_seed1337_flip": {
+      "median_ms_per_image": 31.094985499976247,
+      "allocated_mb": 566.081024,
+      "reserved_mb": 671.08864
+    },
+    "final60_baseline_seed1337_multi": {
+      "median_ms_per_image": 100.2442272499593,
+      "allocated_mb": 778.0736,
+      "reserved_mb": 1040.187392
+    },
+    "final60_baseline_seed1337_ema": {
+      "median_ms_per_image": 15.444627749957363,
+      "allocated_mb": 545.240576,
+      "reserved_mb": 671.08864
+    },
+    "final60_hybrid_seed42": {
+      "median_ms_per_image": 16.447239500053,
+      "allocated_mb": 573.03552,
+      "reserved_mb": 706.740224
+    },
+    "final60_hybrid_seed42_flip": {
+      "median_ms_per_image": 33.10047850004594,
+      "allocated_mb": 596.104192,
+      "reserved_mb": 706.740224
+    },
+    "final60_hybrid_seed42_multi": {
+      "median_ms_per_image": 107.2455925000213,
+      "allocated_mb": 807.916544,
+      "reserved_mb": 1077.936128
+    },
+    "background_bias_0": {
+      "median_ms_per_image": 16.554301999917698,
+      "allocated_mb": 573.03552,
+      "reserved_mb": 706.740224
+    },
+    "background_bias_1": {
+      "median_ms_per_image": 16.552147000084005,
+      "allocated_mb": 573.03552,
+      "reserved_mb": 706.740224
+    },
+    "probability_thresholds_0": {
+      "median_ms_per_image": 16.680250500030525,
+      "allocated_mb": 573.03552,
+      "reserved_mb": 706.740224
+    },
+    "probability_thresholds_1": {
+      "median_ms_per_image": 16.684369500012508,
+      "allocated_mb": 573.03552,
+      "reserved_mb": 706.740224
+    },
+    "minimum_area_0": {
+      "median_ms_per_image": 26.01640000000316,
+      "allocated_mb": 573.03552,
+      "reserved_mb": 706.740224
+    },
+    "minimum_area_1": {
+      "median_ms_per_image": 25.99657574990033,
+      "allocated_mb": 573.03552,
+      "reserved_mb": 706.740224
+    },
+    "final60_hybrid_seed42_ema": {
+      "median_ms_per_image": 16.49642224992931,
+      "allocated_mb": 573.03552,
+      "reserved_mb": 706.740224
+    },
+    "ema_flip": {
+      "median_ms_per_image": 33.164427249971595,
+      "allocated_mb": 596.104192,
+      "reserved_mb": 706.740224
+    },
+    "ema_multiscale": {
+      "median_ms_per_image": 107.21912299993619,
+      "allocated_mb": 807.916544,
+      "reserved_mb": 1077.936128
+    },
+    "temperature_plain_ema": {
+      "median_ms_per_image": 16.569702499964478,
+      "allocated_mb": 573.03552,
+      "reserved_mb": 706.740224
+    },
+    "final60_hybrid_seed1337": {
+      "median_ms_per_image": 16.472268500024256,
+      "allocated_mb": 573.232128,
+      "reserved_mb": 698.351616
+    },
+    "final60_hybrid_seed1337_flip": {
+      "median_ms_per_image": 33.15604650003934,
+      "allocated_mb": 596.235264,
+      "reserved_mb": 698.351616
+    },
+    "final60_hybrid_seed1337_multi": {
+      "median_ms_per_image": 107.24546674987323,
+      "allocated_mb": 807.851008,
+      "reserved_mb": 1069.54752
+    },
+    "final60_hybrid_seed1337_ema": {
+      "median_ms_per_image": 16.491320500108486,
+      "allocated_mb": 573.232128,
+      "reserved_mb": 698.351616
+    },
+    "final100_hybrid_seed42": {
+      "median_ms_per_image": 16.48089150000942,
+      "allocated_mb": 572.658688,
+      "reserved_mb": 702.54592
+    },
+    "final100_hybrid_seed42_flip": {
+      "median_ms_per_image": 33.15923924992603,
+      "allocated_mb": 595.072,
+      "reserved_mb": 702.54592
+    },
+    "final100_hybrid_seed42_multi": {
+      "median_ms_per_image": 107.23959824997564,
+      "allocated_mb": 806.556672,
+      "reserved_mb": 1073.741824
+    },
+    "final100_hybrid_seed42_ema": {
+      "median_ms_per_image": 16.482234250020156,
+      "allocated_mb": 572.658688,
+      "reserved_mb": 702.54592
+    },
+    "baseline_seeds": {
+      "median_ms_per_image": 31.18335124997884,
+      "allocated_mb": 668.245504,
+      "reserved_mb": 775.94624
+    },
+    "hybrid_seeds": {
+      "median_ms_per_image": 33.238532500035944,
+      "allocated_mb": 701.730816,
+      "reserved_mb": 817.88928
+    },
+    "baseline_hybrid": {
+      "median_ms_per_image": 32.210456250027164,
+      "allocated_mb": 689.683456,
+      "reserved_mb": 803.209216
+    },
+    "all_four": {
+      "median_ms_per_image": 64.30537849996654,
+      "allocated_mb": 931.782656,
+      "reserved_mb": 1035.993088
+    },
+    "ema_all_four": {
+      "median_ms_per_image": 64.31073199996717,
+      "allocated_mb": 931.782656,
+      "reserved_mb": 1035.993088
+    },
+    "temperature_ensemble_ema": {
+      "median_ms_per_image": 64.66208624999581,
+      "allocated_mb": 931.782656,
+      "reserved_mb": 1035.993088
+    }
+  }
+}

@@ -43,13 +43,15 @@ def json_load(path: Path) -> dict[str, object]:
     return obj
 
 
-def dataset_manifest_hash(data_root: Path) -> str:
+def dataset_manifest_hash(
+    data_root: Path, *, splits: tuple[str, ...] = ("train2017", "val2017", "test2017")
+) -> str:
     """Hash the dataset manifest or frame the original split files in fixed order."""
     manifest = data_root / "manifest.json"
     if manifest.is_file():
         return hashlib.sha256(manifest.read_bytes()).hexdigest()
     digest = hashlib.sha256()
-    for split in ("train2017", "val2017", "test2017"):
+    for split in splits:
         path = data_root / "annotations" / f"instances_{split}.json"
         digest.update(split.encode())
         digest.update(hashlib.sha256(path.read_bytes()).digest())

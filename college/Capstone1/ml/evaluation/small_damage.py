@@ -87,3 +87,86 @@ def small_damage_summary(confusion: Tensor) -> dict[str, float]:
         "small_mean_precision": mean_precision(confusion),
         "small_mean_recall": mean_recall(confusion),
     }
+
+
+class SizeMetrics:
+    """Per-instance detection and IoU on ground-truth size domains."""
+
+    def __init__(self, p25: float, p75: float) -> None:
+        self.p25 = p25
+        self.p75 = p75
+        self.instances = np.zeros((7, 4), dtype=np.int64)
+        self.components = np.zeros((7, 2), dtype=np.int64)
+        self.confusion = np.zeros((3, 7, 7), dtype=np.int64)
+
+    def update(
+        self,
+        pred: np.ndarray,
+        truth: np.ndarray,
+        masks: np.ndarray,
+        labels: np.ndarray,
+        areas: Iterable[float],
+    ) -> None:
+        domains = np.full(truth.shape, 3, dtype=np.uint8)
+        small_truth = np.zeros((7, *truth.shape), dtype=bool)
+        for mask, label, area in zip(masks, labels, areas, strict=False):
+            if not 1 <= label <= 6:
+                continue
+            region = mask.astype(bool)
+            pixels = int(region.sum())
+            if not pixels:
+                continue
+            bucket = 0 if area < self.p25 else 1 if area < self.p75 else 2
+            selected = region & (truth == label)
+            domains[selected] = np.minimum(domains[selected], bucket)
+            if bucket == 0:
+                hit = int((region & (pred == label)).sum())
+                self.instances[label] += (pixels, hit, 1, 2 * hit >= pixels)
+                small_truth[label] |= region
+        for bucket in range(3):
+            keep = domains == bucket
+            self.confusion[bucket] += np.bincount(
+                truth[keep] * 7 + pred[keep], minlength=49
+            ).reshape(7, 7)
+        for label in range(1, 7):
+            pixels = (pred == label).astype(np.uint8)
+            if not pixels.any():
+                continue
+            _, components, stats, _ = cv2.connectedComponentsWithStats(pixels, connectivity=8)
+            sizes = stats[1:, cv2.CC_STAT_AREA]
+            overlap = np.bincount(components[small_truth[label]], minlength=len(stats))[1:]
+            eligible = (sizes > 0) & (sizes < self.p25)
+            self.components[label] += (eligible.sum(), (eligible & (2 * overlap >= sizes)).sum())
+
+    def summary(self) -> dict[str, object]:
+        def rate(numerator: int, denominator: int) -> float | None:
+            return numerator / denominator if denominator else None
+
+        buckets = {}
+        for name, cm in zip(("small", "medium", "large"), self.confusion, strict=True):
+            tp = cm.diagonal()
+            union = cm.sum(0) + cm.sum(1) - tp
+            rates = {str(i): rate(int(tp[i]), int(union[i])) for i in range(1, 7)}
+            defined = [v for v in rates.values() if v is not None]
+            buckets[name] = {
+                "per_class_iou": rates,
+                "foreground_miou": (sum(defined) / len(defined) if defined else None),
+                "domain_pixels": int(cm.sum()),
+            }
+        per_class = {}
+        for label in range(1, 7):
+            pixels, hit, total, detected = (int(x) for x in self.instances[label])
+            predicted, correct = (int(x) for x in self.components[label])
+            per_class[str(label)] = {
+                "small_instance_pixels": pixels,
+                "small_instances": total,
+                "small_instance_pixel_recall": rate(hit, pixels),
+                "small_instance_detection_rate": rate(detected, total),
+                "predicted_small_components": predicted,
+                "small_component_precision": rate(correct, predicted),
+            }
+        return {
+            "cutoffs_px512": [self.p25, self.p75],
+            "per_class": per_class,
+            "size_stratified_iou": buckets,
+        }

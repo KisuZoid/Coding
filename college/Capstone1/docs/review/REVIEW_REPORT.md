@@ -1,5 +1,7 @@
 # Capstone2 Independent Review (read-only)
 
+> Superseded by the [current Capstone2 status](capstone2_status.md). Kept for historical provenance.
+
 ## 1. Verdict
 The Capstone2 changes are mostly safe to build on for code/package plumbing, but there are review blockers before treating the claims as validated: the key MEMORY claim that "192 B1 encoder tensors matched" was not fully reproducible in this environment (I confirmed the SegFormer encoder has 192 state-dict keys and the code path is strict, but I could not complete a full offline `from_pretrained` load of the packaged NVIDIA checkpoint here), and the "dataset phase" requested by the task is not done (no `datasets/external/`, no `ml/datasets/reports/DATASET_AUDIT_SUMMARY.md`, no external-dataset audit artifacts). No Capstone1 evidence/checkpoints/records were modified, no secrets were found in tracked files, and the Python/frontend gates I ran passed. The new SegFormer/sweep code is structurally plausible, but it has unexecuted Colab-only paths and a few maintainability/contract risks noted below.
 

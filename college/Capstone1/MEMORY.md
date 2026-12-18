@@ -236,3 +236,8 @@ responsive specs asserted as visible on every viewport.
 ## Capstone2 — All-four EMA evaluation CLI
 
 - `--ema-all-four-ensemble` averages the four verified checkpoints’ single-view probabilities after restoring each EMA shadow. The validation summary lives under `ml/experiments/analysis_all_four_ema_ensemble/` and records the prior within-noise comparison with EMA multiscale.
+
+### Capstone2 closure — 2026-12-16
+
+- The restored default EMA reproduces the Capstone1 recorded score; the API serves the archived raw weights. Serving EMA is proposed in ADR 0024. Optional all-four versus EMA multiscale is within noise on accuracy, with lower measured latency and ECE for all-four.
+- Validation-only evidence, training flags, paired selection tools, short smoke results and manual Colab gates are indexed in [Capstone2 status](docs/review/capstone2_status.md). Human label overrides default to empty.

@@ -1,14 +1,25 @@
-# Capstone2 smoke matrix — 2026-12-16
+# Capstone2 five-epoch training smoke matrix
 
-RTX 3050 Laptop, CUDA FP16 AMP, batch four, five epochs, seed 42. Each run uses a 16-image training subset and eight validation images from curated CarDD v2. The control shuffles without replacement. The improved arm samples with replacement and applies stronger augmentation and 544-pixel training. Validation uses 512 pixels. Times average the five logged training and validation epochs and exclude checkpoint I/O. Local throughput varied with concurrent verification.
+RTX 3050 Laptop, CUDA FP16 AMP, batch four, seed 42, official CarDD. Each run used 16 training and eight validation images at 512. Limited controls shuffle without replacement; the exponent arm used its weighted sampler. Timings include each training and validation epoch and exclude checkpoint I/O. These runs measure local feasibility and loss behavior.
 
-| Arm | Architecture | Allocated / reserved VRAM (MB) | Mean s/epoch | Train loss, first → last | Non-finite loss / crash |
-| --- | --- | ---: | ---: | ---: | --- |
-| control | baseline | 1876 / 1978 | 3.38 | 0.6406 → 0.5616 | None / none |
-| control | hybrid | 1995 / 2154 | 4.12 | 0.6399 → 0.5518 | None / none |
-| control | segformer_b1 | 1864 / 2315 | 5.19 | 0.6225 → 0.5033 | None / none |
-| improved | baseline | 2075 / 2259 | 7.26 | 0.6247 → 0.5699 | None / none |
-| improved | hybrid | 2206 / 2378 | 5.79 | 0.6280 → 0.5416 | None / none |
-| improved | segformer_b1 | 2085 / 2355 | 5.11 | 0.6287 → 0.5550 | None / none |
+| Arm | Architecture | Allocated / reserved MB | Seconds per epoch | Training loss first → last | Non-finite batches | Crash |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| control | baseline | 1876 / 1978 | 1.28 | 0.641 → 0.561 | 0 | None |
+| control | hybrid | 1995 / 2154 | 1.32 | 0.640 → 0.562 | 0 | None |
+| control | segformer_b1 | 1864 / 2315 | 1.00 | 0.623 → 0.503 | 0 | None |
+| crop | hybrid | 1995 / 2154 | 1.32 | 0.682 → 0.599 | 0 | None |
+| normalization | hybrid | 1999 / 2156 | 1.32 | 0.642 → 0.544 | 0 | None |
+| tversky | hybrid | 1995 / 2154 | 1.37 | 0.734 → 0.644 | 0 | None |
+| sampler | hybrid | 1997 / 2156 | 1.33 | 0.629 → 0.553 | 0 | None |
 
-All six runs completed and wrote best-checkpoint small-damage validation metrics. The subsets establish feasibility only. The initial pass used for the Colab estimate averaged 3.51–4.84 seconds per epoch.
+The initial Tversky attempt failed on a mismatched helper signature. The corrected five-epoch run above completed. The native tiled, calibration and per-image flags also completed a combined four-image validation smoke. A CUDA one-step simulated interruption restored model parameters, EMA, optimizer, scaler, scheduled learning rate, CPU and CUDA RNG states, and epoch history.
+
+## Historical 640-input single-step AMP probes
+
+| Architecture | Batch two allocated / reserved MB | Batch four allocated / reserved MB | OOM |
+| --- | ---: | ---: | --- |
+| baseline | 1255 / 1344 | 2359 / 2592 | None |
+| hybrid | 1320 / 1418 | 2461 / 2705 | None |
+| segformer_b1 | 1321 / 1594 | 2549 / 3026 | None |
+
+Batch four fit all three at 640 locally. Start at batch four on Colab and confirm the full-epoch timing. If memory forces batch two, freeze encoder BN and accumulate two batches per optimizer step. Keep the factorial at batch four. The hybrid interpolates its learned 16 × 16 positional grid to 20 × 20 at 640. MiT uses encoder LayerNorm. [Original measured probes](../../ml/datasets/reports/capstone2/accuracy_training_audit.json)

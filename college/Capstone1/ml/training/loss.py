@@ -158,8 +158,31 @@ def level_loss(
     return dice_weight * dice + (1.0 - dice_weight) * focal
 
 
-def auxiliary_objective(logits: Tensor, target: Tensor, valid: Tensor | None, name: str) -> Tensor:
+def auxiliary_objective(
+    logits: Tensor,
+    target: Tensor,
+    valid: Tensor | None,
+    name: str,
+    *,
+    alpha: float = 0.3,
+    beta: float = 0.7,
+    gamma: float = 1.33,
+) -> Tensor:
     """Optional Lovasz foreground Jaccard surrogate or trimap cross-entropy."""
+    if name in {"tversky", "focal_tversky"}:
+        probs = logits.float().softmax(1)[:, 1:]
+        gold = F.one_hot(target, logits.shape[1]).permute(0, 3, 1, 2)[:, 1:].float()
+        if valid is not None:
+            probs = probs * valid[:, None]
+            gold = gold * valid[:, None]
+        dims = (0, 2, 3)
+        tp = (probs * gold).sum(dims)
+        fp = (probs * (1.0 - gold)).sum(dims)
+        fn = ((1.0 - probs) * gold).sum(dims)
+        smooth = 1e-6
+        err = (1.0 - (tp + smooth) / (tp + alpha * fp + beta * fn + smooth)).clamp_min(0)
+        focal = torch.pow(err, gamma) if name == "focal_tversky" else err
+        return focal.mean()
     if name == "boundary":
         planes = F.one_hot(target, logits.shape[1]).permute(0, 3, 1, 2).float()
         band = (F.max_pool2d(planes, 5, 1, 2) + F.max_pool2d(-planes, 5, 1, 2)).amax(1) > 0
@@ -208,6 +231,7 @@ def dice_focal_loss(
     deep_supervision: bool = True,
     extra_loss: str | None = None,
     extra_weight: float = 0.0,
+    tversky: tuple[float, float, float] = (0.3, 0.7, 1.33),
 ) -> tuple[Tensor, dict[str, float]]:
     """Deep-supervised Dice + Focal training objective.
 
@@ -271,7 +295,16 @@ def dice_focal_loss(
         total = total + DEEP_SUPERVISION_WEIGHTS[2] * a2
         parts["aux2"] = float(a2.item())
     if extra_loss is not None and extra_weight > 0:
-        extra = auxiliary_objective(main_logits, targets.argmax(1), valid, extra_loss)
+        alpha, beta, gamma = tversky
+        extra = auxiliary_objective(
+            main_logits,
+            targets.argmax(1),
+            valid,
+            extra_loss,
+            alpha=alpha,
+            beta=beta,
+            gamma=gamma,
+        )
         total = total + extra_weight * extra
         parts[extra_loss] = float(extra.item())
     return total, parts

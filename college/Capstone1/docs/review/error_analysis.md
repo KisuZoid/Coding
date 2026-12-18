@@ -42,3 +42,34 @@ Size cutoffs use the training-mask p25 (3,013.5 pixels) and p75 (35,308.5 pixels
 - **Boundary band** — 000016.jpg, 000034.jpg, 000035.jpg, 000038.jpg, 000047.jpg, 000080.jpg, 000086.jpg, 000103.jpg, 000159.jpg, 000193.jpg, 000254.jpg, 000268.jpg
 - **Large under-segmentation** — 000103.jpg, 000350.jpg, 000655.jpg, 000860.jpg, 000931.jpg, 000990.jpg, 001260.jpg, 001489.jpg, 001525.jpg, 001850.jpg, 002070.jpg, 002115.jpg
 - **Large over-segmentation** — 000350.jpg, 000356.jpg, 000475.jpg, 000491.jpg, 000495.jpg, 000572.jpg, 000641.jpg, 000653.jpg, 000990.jpg, 001171.jpg, 001172.jpg, 001428.jpg
+
+## 2026-12-16 addendum
+
+Raw served hybrid, all 810 CarDD validation images, 512 × 512 scoring grid and CUDA AMP. Stored confusion reproduces crack precision/recall of 0.702/0.388, dent 0.673/0.708, and scratch 0.731/0.718.
+
+| Crack band radius | Ground-truth pixels in the band | Share of all crack pixels | Crack pixels missed inside band |
+| ---: | ---: | ---: | ---: |
+| 1 px | 73,082 | 21.1% | 64.9% |
+| 3 px | 173,098 | 49.9% | 57.9% |
+| 5 px | 226,438 | 65.3% | 56.2% |
+
+The trimap is the square-kernel morphological gradient intersected with crack truth. Twice the Euclidean distance to background at local distance maxima estimates crack width. Across 16,421 maxima, p10/p25/p50/p75/p90 are 2.83/4.00/6.00/10.00/14.14 px. Among 209 eight-connected predicted components with zero overlap with crack truth, area p10/median/p90 is 5/48/321 px². For 49 annotated crack instances with zero predicted crack overlap, it is 92/279/1,489 px². Recall loss dominates. The narrowest trimap has the highest miss rate, and fully missed instances can be much larger than the tiny extra components.
+
+| Ground-truth background predicted as | Total | Within 3 px / farther | Within 10 px / farther |
+| --- | ---: | ---: | ---: |
+| Dent | 3,403,332 | 369,419 / 3,033,913 | 918,448 / 2,484,884 |
+| Scratch | 2,530,211 | 444,432 / 2,085,779 | 974,678 / 1,555,533 |
+
+Distance uses square dilation of the same-class truth. On background pixels this measures proximity to the exterior boundary. Dent→scratch crosses 637,207 pixels and scratch→dent crosses 505,942. Most background false positives remain outside even the 10 px band.
+
+Review these 30 validation images in descending order of the combined far-background and cross-class disagreement count:
+
+```text
+000858.jpg  002241.jpg  000561.jpg  002076.jpg  000130.jpg  000381.jpg
+000910.jpg  003442.jpg  002509.jpg  001682.jpg  000454.jpg  000495.jpg
+001802.jpg  002063.jpg  002333.jpg  001642.jpg  003672.jpg  000350.jpg
+003474.jpg  001670.jpg  003684.jpg  003309.jpg  003691.jpg  002515.jpg
+000491.jpg  002962.jpg  002016.jpg  001006.jpg  001504.jpg  002463.jpg
+```
+
+[Validation geometry and review IDs](../../ml/datasets/reports/capstone2/validation_closure.json)

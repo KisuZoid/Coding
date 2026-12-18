@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 import cv2
 import numpy as np
@@ -27,6 +27,7 @@ from ml.training.data_policy import (
     degrade_capture,
     paste_instance,
 )
+from ml.training.label_overrides import apply_override, read_overrides
 
 TARGET_SIZE = 512
 
@@ -37,6 +38,7 @@ class SegItem(TypedDict):
     labels: torch.Tensor  # int64, N category ids
     image_id: int
     file_name: str
+    native: NotRequired[np.ndarray]
 
 
 class CarddInstanceSegDataset(Dataset[SegItem]):
@@ -53,6 +55,10 @@ class CarddInstanceSegDataset(Dataset[SegItem]):
         augment: bool = False,
         augmentation_policy: AugmentationPolicy | None = None,
         copy_paste_probability: float = 0.0,
+        crop_train: bool = False,
+        label_overrides: Path | None = None,
+        override_action: str | None = None,
+        include_native: bool = False,
     ) -> None:
         self._adapter = CarddAdapter(data_root, split)
         self._target_size = target_size
@@ -63,7 +69,18 @@ class CarddInstanceSegDataset(Dataset[SegItem]):
         ):
             raise ValueError("Copy-paste requires the training split and probability in [0, 1]")
         self._copy_paste_probability = copy_paste_probability
-        entries = self._adapter.images()
+        self._crop_train = crop_train and split == "train2017"
+        self._include_native = include_native
+        self._overrides = {
+            key: row
+            for key, row in read_overrides(label_overrides, split).items()
+            if override_action is None or row["action"] == override_action
+        }
+        entries = [
+            entry
+            for entry in self._adapter.images()
+            if self._overrides.get(entry.image_id, {}).get("action") != "drop"
+        ]
         if not allow_empty:
             entries = [e for e in entries if e.annotations]
         self._entries = sorted(entries, key=lambda e: e.image_id)
@@ -154,19 +171,33 @@ class CarddInstanceSegDataset(Dataset[SegItem]):
         masks = self._adapter.rasterize(entry)
         labels = np.array([a.category_id for a in entry.annotations], dtype=np.int64)
 
+        if entry.image_id in self._overrides:
+            masks, labels = apply_override(masks, labels, self._overrides[entry.image_id])
+        if self._crop_train:
+            height, width = img.shape[:2]
+            jitter = 0.8 + 0.4 * torch.rand(()).item()
+            side = min(height, width, round(self._target_size * jitter))
+            top = int(torch.randint(height - side + 1, ()).item())
+            left = int(torch.randint(width - side + 1, ()).item())
+            img = img[top : top + side, left : left + side]
+            masks = masks[:, top : top + side, left : left + side]
+        native = img
         img, masks = self._resize(img, masks)
         img_normalized = img.astype(np.float32) / 255.0
         img_t = torch.from_numpy(np.transpose(img_normalized, (2, 0, 1))).contiguous()
         masks_t = torch.from_numpy(masks).to(torch.uint8)
         labels_t = torch.from_numpy(labels).to(torch.int64)
 
-        return {
+        item: SegItem = {
             "image": img_t,
             "masks": masks_t,
             "labels": labels_t,
             "image_id": entry.image_id,
             "file_name": entry.file_name,
         }
+        if self._include_native:
+            item["native"] = native
+        return item
 
     def __getitem__(self, index: int) -> SegItem:
         item = self._read_item(index)
@@ -223,6 +254,7 @@ def collate_seg(batch: list[SegItem]) -> dict[str, Any]:
         labels_padded[i, :n] = item["labels"]
     return {
         "image": images,
+        "native": [item.get("native") for item in batch],
         "masks": masks_padded,
         "labels": labels_padded,
         "image_id": torch.tensor([item["image_id"] for item in batch]),

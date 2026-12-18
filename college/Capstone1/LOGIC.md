@@ -198,4 +198,4 @@ After the controlled runs, the optional Colab launcher runs the five trials in A
 
 ## Capstone2 training and evaluation
 
-The controlled comparison uses original CarDD. Curated v2 changes train area metadata and exposes opt-in augmentation and sampling. The optional external manifest supplies exploratory weak labels in the train split only. The best checkpoint receives a validation pass for the small-damage metric at training end. Explicit split selection keeps the test pass separate from validation.
+The controlled comparison uses original CarDD. The composed recipe uses the same data and receives only flags from passing paired validation screens. Human-reviewed overrides affect training only. The optional external manifest supplies exploratory weak labels in the train split. Final validation records the legacy small-damage score alongside instance and size-domain metrics. Optional resolution, ensemble and calibration replays record their settings. Candidate selection uses paired validation counts, and the final test command requires a previously saved checkpoint selection.

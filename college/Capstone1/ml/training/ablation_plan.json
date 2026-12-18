@@ -2,7 +2,7 @@
   "status": "EXPLORATORY",
   "base": [
     "--dataset",
-    "cardd_v2",
+    "cardd",
     "--model",
     "hybrid",
     "--pretrained-path",
@@ -18,69 +18,93 @@
   ],
   "trials": {
     "c2_abl_reference_seed42": [],
-    "c2_abl_strong_augment_seed42": [
-      "--strong-augmentation"
-    ],
-    "c2_abl_small_sampling_seed42": [
-      "--small-damage-sampling"
-    ],
-    "c2_abl_resolution_seed42": [
-      "--train-size",
-      "544"
-    ],
-    "c2_abl_dice_mix_seed42": [
-      "--dice-weight",
-      "0.7"
-    ],
-    "c2_abl_class_weights_seed42": [
-      "--uniform-class-weights"
-    ],
-    "c2_abl_warmup_seed42": [
-      "--warmup-epochs",
-      "0"
-    ],
-    "c2_abl_lr_split_seed42": [
-      "--lr",
-      "0.0001"
-    ],
-    "c2_abl_ema_seed42": [
-      "--no-ema"
-    ],
-    "c2_abl_deep_supervision_seed42": [
-      "--no-deep-supervision"
-    ],
-    "c2_abl_flip_tta_seed42": [
-      "--flip-tta"
-    ],
     "c2_abl_imagenet_norm_seed42": [
       "--imagenet-normalize"
     ],
-    "c2_abl_lovasz_seed42": [
-      "--extra-loss",
-      "lovasz"
+    "c2_abl_bn_train_seed42": [
+      "--no-freeze-encoder-bn"
     ],
-    "c2_abl_boundary_seed42": [
+    "c2_abl_imagenet_norm_bn_train_seed42": [
+      "--imagenet-normalize",
+      "--no-freeze-encoder-bn"
+    ],
+    "c2_abl_tversky_seed42": [
       "--extra-loss",
-      "boundary"
+      "tversky"
+    ],
+    "c2_abl_focal_tversky_seed42": [
+      "--extra-loss",
+      "focal_tversky"
+    ],
+    "c2_abl_class_weight_cap_seed42": [
+      "--class-weight-cap",
+      "2"
+    ],
+    "c2_abl_sampling_half_seed42": [
+      "--sampling-exponent",
+      "0.5"
+    ],
+    "c2_abl_uniform_sampling_seed42": [
+      "--sampling-exponent",
+      "0"
+    ],
+    "c2_abl_crop_train_seed42": [
+      "--crop-train"
     ],
     "c2_abl_resolution640_seed42": [
       "--train-size",
       "640"
     ],
-    "c2_abl_copy_paste_seed42": [
-      "--copy-paste-probability",
-      "0.25"
+    "c2_abl_drop_flagged_seed42": [
+      "--label-overrides",
+      "ml/datasets/reports/capstone2/label_overrides.json",
+      "--override-action",
+      "drop"
     ],
-    "c2_abl_lr_ratio_one_to_two_seed42": [
-      "--lr-backbone",
-      "0.00015"
+    "c2_abl_ignore_region_seed42": [
+      "--label-overrides",
+      "ml/datasets/reports/capstone2/label_overrides.json",
+      "--override-action",
+      "ignore_region"
     ],
-    "c2_abl_lr_ratio_one_to_six_seed42": [
-      "--lr-backbone",
-      "0.00005"
+    "c2_abl_human_mask_seed42": [
+      "--label-overrides",
+      "ml/datasets/reports/capstone2/label_overrides.json",
+      "--override-action",
+      "replace_mask_path"
     ],
-    "c2_abl_uniform_sampling_seed42": [
-      "--no-class-sampling"
+    "c2_abl_boundary_seed42": [
+      "--extra-loss",
+      "boundary"
+    ],
+    "c2_abl_baseline_reference_seed42": [],
+    "c2_abl_baseline_imagenet_norm_seed42": [
+      "--imagenet-normalize"
+    ],
+    "c2_abl_baseline_bn_train_seed42": [
+      "--no-freeze-encoder-bn"
+    ],
+    "c2_abl_baseline_imagenet_norm_bn_train_seed42": [
+      "--imagenet-normalize",
+      "--no-freeze-encoder-bn"
     ]
-  }
+  },
+  "hybrid_priority": [
+    "c2_abl_imagenet_norm_seed42",
+    "c2_abl_bn_train_seed42",
+    "c2_abl_imagenet_norm_bn_train_seed42",
+    "c2_abl_tversky_seed42",
+    "c2_abl_focal_tversky_seed42",
+    "c2_abl_class_weight_cap_seed42",
+    "c2_abl_sampling_half_seed42",
+    "c2_abl_uniform_sampling_seed42",
+    "c2_abl_crop_train_seed42",
+    "c2_abl_resolution640_seed42",
+    "c2_abl_drop_flagged_seed42",
+    "c2_abl_ignore_region_seed42",
+    "c2_abl_human_mask_seed42"
+  ],
+  "optional": [
+    "c2_abl_boundary_seed42"
+  ]
 }

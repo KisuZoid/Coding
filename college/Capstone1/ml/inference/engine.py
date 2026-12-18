@@ -26,7 +26,10 @@ as ``ml/evaluation/evaluate_run.py::forward_main_logits`` does.
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 import logging
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -190,6 +193,8 @@ class SegmentationEngine:
         *,
         min_mean_confidence: float = 0.5,
         min_damage_fraction: float = 0.001,
+        temperature: float = 1.0,
+        foreground_confidence_threshold: float | None = None,
         baseline_notes: tuple[str, ...] | None = None,
     ) -> None:
         if metadata.num_classes != NUM_CLASSES:
@@ -205,6 +210,15 @@ class SegmentationEngine:
         self._metadata = metadata
         self._min_mean_confidence = min_mean_confidence
         self._min_damage_fraction = min_damage_fraction
+        if not math.isfinite(temperature) or temperature <= 0:
+            raise ValueError("Temperature must be positive and finite")
+        if (
+            foreground_confidence_threshold is not None
+            and not 0 <= foreground_confidence_threshold <= 1
+        ):
+            raise ValueError("Foreground confidence threshold must be in [0, 1]")
+        self._temperature = temperature
+        self._foreground_confidence_threshold = foreground_confidence_threshold
         self._baseline_notes = baseline_notes or _BASELINE_LIMITATIONS
 
     @classmethod
@@ -220,6 +234,7 @@ class SegmentationEngine:
         num_classes: int = NUM_CLASSES,
         device: str | torch.device | None = None,
         baseline_notes: tuple[str, ...] | None = None,
+        temperature_sidecar: Path | None = None,
     ) -> SegmentationEngine:
         """Build an engine from a git-ignored, locally present checkpoint.
 
@@ -290,7 +305,30 @@ class SegmentationEngine:
             arch=model.__class__.__name__,
             model_id=model_id or path.parent.name,
         )
-        engine = cls(model, metadata, device=device, baseline_notes=baseline_notes)
+        calibration = (
+            json.loads(temperature_sidecar.read_text(encoding="utf-8"))
+            if temperature_sidecar is not None
+            else {}
+        )
+        expected_sha = calibration.get("checkpoint_sha256")
+        if expected_sha:
+            with path.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != expected_sha:
+                    raise ValueError("Temperature sidecar was fitted for a different checkpoint")
+        if calibration.get("evaluation_mode", {}).get("weights_source") in {
+            "restored_ema_shadow",
+            "restored_ema_shadows",
+            "ensemble_member_model_states",
+        }:
+            raise ValueError("Temperature sidecar requires its original EMA or ensemble replay")
+        engine = cls(
+            model,
+            metadata,
+            device=device,
+            baseline_notes=baseline_notes,
+            temperature=float(calibration.get("temperature", 1.0)),
+            foreground_confidence_threshold=calibration.get("foreground_confidence_threshold"),
+        )
         logger.info(
             "loaded segmentation checkpoint: path=%s arch=%s base=%s epoch=%s "
             "classes=%d device=%s params=%d missing=%d unexpected=%d",
@@ -321,9 +359,9 @@ class SegmentationEngine:
             tuple(tensor.shape),
             tuple(logits.shape),
         )
-        prob = torch.softmax(logits, dim=0).float()
+        prob = torch.softmax(logits / self._temperature, dim=0).float()
         mask = torch.argmax(logits, dim=0).to(torch.uint8)
-        confidence = prob.max(dim=0).values
+        confidence = prob.gather(0, mask.long()[None])[0]
         mean_confidence = float(confidence.mean().item())
         fractions = {
             cid: float((mask == cid).float().mean().item()) for cid in range(int(prob.shape[0]))
@@ -331,14 +369,17 @@ class SegmentationEngine:
         damage_fraction = sum(fractions[cid] for cid in DAMAGE_CLASS_IDS)
 
         notes = list(self._baseline_notes)
-        if mean_confidence < self._min_mean_confidence:
+        threshold = self._foreground_confidence_threshold
+        low_score = mean_confidence < self._min_mean_confidence
+        if threshold is not None:
+            foreground = confidence[mask > 0]
+            foreground_confidence = float(foreground.mean()) if foreground.numel() else 0.0
+            low_score = foreground_confidence < threshold
+        if low_score:
             notes.append("Low mean per-pixel confidence.")
         if damage_fraction < self._min_damage_fraction:
             notes.append("No damage regions detected above the configured threshold.")
-        low_confidence = (
-            mean_confidence < self._min_mean_confidence
-            or damage_fraction < self._min_damage_fraction
-        )
+        low_confidence = low_score or damage_fraction < self._min_damage_fraction
 
         return SegmentationResult(
             mask=mask.numpy(),

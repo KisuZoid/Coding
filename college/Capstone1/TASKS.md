@@ -260,3 +260,9 @@ Pre-flight (verified): branch `capstone2`, tag `capstone1-final` present; `ai` e
 ## Capstone2 — Optional all-four EMA evaluation
 
 - Added `--ema-all-four-ensemble` for validation replay with separate member provenance and the prior within-noise verdict against EMA multiscale. The Colab guide includes the command.
+
+## Capstone2 — 2026-12-16 — closure and Colab handoff
+
+- Validation geometry, size-domain metrics, calibration and the two-reference paired comparison are linked from [current status](docs/review/capstone2_status.md). The optional evaluation and training flags, human-review package, timing command and screen composition are ready for the Colab workflow.
+- Local GPU feasibility is recorded in the [smoke matrix](docs/review/smoke_matrix.md). The current test gate is 195 passed, 1 skipped and 8 deselected to keep protected dataset paths out of local verification.
+- Pending owner decisions are the Colab time budget, reviewed label decisions and optional replays. Next task is to run the full-data timing step, then the controlled tier. [Training guide](docs/colab/TRAINING.md)

@@ -8,6 +8,10 @@ from pathlib import Path
 from statistics import mean, pstdev
 from typing import Any
 
+import numpy as np
+
+from ml.evaluation.paired import FOLD_SEED, REPS, grade, paired
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXPERIMENTS = REPO_ROOT / "ml" / "experiments"
 
@@ -67,6 +71,7 @@ def collect_run(run_dir: Path) -> dict[str, Any]:
         row["val2017_small_fg_miou"] = training_val.get("small_mean_iou")
         row["val2017_per_class_iou"] = training_val.get("per_class")
         row["val2017_calibration"] = training_val.get("calibration")
+        row["val2017_small_damage_v2"] = training_val.get("small_damage_v2")
     if eval_summary:
         for split in ("val2017", "test2017"):
             split_data = eval_summary.get(split)
@@ -80,6 +85,7 @@ def collect_run(run_dir: Path) -> dict[str, Any]:
                 "small_mean_iou", split_data.get("small_damage_foreground_miou")
             )
             row[f"{split}_calibration"] = split_data.get("calibration")
+            row[f"{split}_small_damage_v2"] = split_data.get("small_damage_v2")
             row[f"{split}_flip_tta"] = split_data.get("flip_tta", row["flip_tta"])
             row[f"{split}_per_class_iou"] = split_data.get(
                 "per_class", split_data.get("per_class_iou")
@@ -104,9 +110,72 @@ def summarize(rows: list[dict[str, Any]], group_by: list[str]) -> list[dict[str,
         summary["runs"] = [i["run"] for i in items]
         if vals:
             summary["best_val_fg_miou_mean"] = mean(vals)
+            summary["best_val_fg_miou_range"] = [min(vals), max(vals)]
+            summary["seed_scores"] = {
+                str(item["seed"]): item["best_val_foreground_miou"]
+                for item in items
+                if item["seed"] is not None and item["best_val_foreground_miou"] is not None
+            }
             summary["best_val_fg_miou_std"] = pstdev(vals) if len(vals) > 1 else 0.0
         out.append(summary)
     return out
+
+
+def _read_counts(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    with np.load(path, allow_pickle=False) as archive:
+        if str(archive["split"]) != "val2017":
+            raise ValueError(f"Expected validation counts in {path}")
+        names, identities, counts = archive["image_names"], archive["image_ids"], archive["cm"]
+    if (
+        counts.shape != (len(names), 7, 7)
+        or len(names) < 2
+        or len(names) != len(identities)
+        or len(set(names)) != len(names)
+        or len(set(identities)) != len(identities)
+        or (counts < 0).any()
+        or not np.issubdtype(counts.dtype, np.integer)
+    ):
+        raise ValueError(f"Invalid per-image confusion matrices in {path}")
+    order = np.argsort(names)
+    return names[order], identities[order], counts[order]
+
+
+def pair_counts(reference: Path, candidate: Path) -> dict[str, Any]:
+    ref_names, ref_ids, baseline = _read_counts(reference)
+    cand_names, cand_ids, result = _read_counts(candidate)
+    if (
+        not np.array_equal(ref_names, cand_names)
+        or not np.array_equal(ref_ids, cand_ids)
+        or not np.array_equal(baseline.sum(2), result.sum(2))
+    ):
+        raise ValueError("Paired comparison requires the same validation images and truth counts")
+    halves = np.array_split(np.random.default_rng(FOLD_SEED).permutation(len(baseline)), 2)
+    folds = [
+        paired(result[ids], baseline[ids], FOLD_SEED + index)
+        for index, ids in enumerate(reversed(halves))
+    ]
+    overall = paired(result, baseline, FOLD_SEED + 2)
+    verdict = grade(folds, overall)
+    return {
+        "reference": str(reference),
+        "candidate": str(candidate),
+        "n_images": len(baseline),
+        "folds": folds,
+        "overall": overall,
+        "verdict": verdict,
+        "interpretation": {"ADOPT": "outside noise", "NOISE": "within noise", "HARMFUL": "harmful"}[
+            verdict
+        ],
+    }
+
+
+def run_counts(label: str) -> Path:
+    path = Path(label)
+    if path.is_file():
+        return path
+    if not path.is_dir():
+        path = EXPERIMENTS / label
+    return path / "evaluation" / "val2017_per_image.npz"
 
 
 def main() -> None:
@@ -115,7 +184,35 @@ def main() -> None:
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--markdown", action="store_true")
     parser.add_argument("--accuracy-study", type=Path, help="cross-fitted local accuracy summary")
+    parser.add_argument(
+        "--pair",
+        nargs="+",
+        metavar="RUN",
+        help="reference followed by one or more run directories or NPZ paths",
+    )
+    parser.add_argument("--output", type=Path, help="write paired JSON to this path")
     args = parser.parse_args()
+    if args.pair:
+        if len(args.pair) < 2:
+            parser.error("--pair requires a reference and at least one candidate")
+        reference, *candidates = args.pair
+        comparisons = {
+            label: pair_counts(run_counts(reference), run_counts(label)) for label in candidates
+        }
+        result = {
+            "reference_label": reference,
+            "comparisons": comparisons,
+            "n_comparisons": len(comparisons),
+            "bootstrap_reps": REPS,
+            "fold_seed": FOLD_SEED,
+            "family_wise_corrected": False,
+        }
+        serialized = json.dumps(result, indent=2)
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(serialized + "\n", encoding="utf-8")
+        print(serialized)
+        return
     run_dirs = [Path(r) if Path(r).exists() else EXPERIMENTS / r for r in args.runs]
     if not run_dirs:
         run_dirs = sorted(

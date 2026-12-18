@@ -77,6 +77,7 @@ from ml.evaluation.metrics import (  # noqa: E402
     per_class_iou,
 )
 from ml.evaluation.small_damage import (  # noqa: E402
+    SizeMetrics,
     SmallDamageSlice,
     area_quantile,
     instance_areas_by_image_id,
@@ -154,6 +155,17 @@ class TrainingConfig:
     copy_paste_probability: float = 0.0
     extra_loss: str | None = None
     extra_loss_weight: float = 0.1
+    crop_train: bool = False
+    sampling_exponent: float = 1.0
+    class_weight_cap: float | None = None
+    tversky_alpha: float = 0.3
+    tversky_beta: float = 0.7
+    tversky_gamma: float = 1.33
+    label_overrides: str | None = None
+    override_action: str | None = None
+    skip_nonfinite: bool = False
+    nonfinite_consecutive_limit: int = 5
+    nonfinite_fraction: float = 0.005
     sweep_id: str | None = None
     sweep_trial: str | None = None
 
@@ -162,10 +174,22 @@ class TrainingConfig:
             raise ValueError("Learning rates must be positive")
         self.encoder_to_head_lr_ratio = self.lr_backbone / self.lr_head
         if (
-            self.extra_loss not in {None, "boundary", "lovasz"}
+            self.extra_loss not in {None, "boundary", "lovasz", "tversky", "focal_tversky"}
             or not 0 <= self.extra_loss_weight <= 1
         ):
             raise ValueError("Choose one supported additional loss with weight in [0, 1]")
+        if not math.isfinite(self.sampling_exponent) or self.sampling_exponent < 0:
+            raise ValueError("Sampling exponent must be nonnegative and finite")
+        if self.class_weight_cap is not None and not 0 < self.class_weight_cap < math.inf:
+            raise ValueError("Class-weight cap must be positive and finite")
+        if (
+            not 0 < self.tversky_alpha <= 1
+            or not 0 < self.tversky_beta <= 1
+            or not 0 < self.tversky_gamma < math.inf
+        ):
+            raise ValueError("Tversky alpha and beta must lie in (0,1] and gamma must be positive")
+        if self.nonfinite_consecutive_limit < 1 or not 0 < self.nonfinite_fraction <= 1:
+            raise ValueError("Invalid non-finite budget")
         if not 0 <= self.copy_paste_probability <= 1:
             raise ValueError("Copy-paste probability must be in [0, 1]")
         if not 0.0 <= self.dice_weight <= 1.0:
@@ -311,6 +335,7 @@ def make_train_loader(
     config: TrainingConfig,
     sampler_weights: list[float] | None,
     small_image_ids: set[int] | None = None,
+    sampler_image_ids: list[int] | None = None,
 ) -> torch.utils.data.DataLoader[Any]:
     ds = CarddInstanceSegDataset(
         data_root,
@@ -321,9 +346,17 @@ def make_train_loader(
         augment=config.augment_train,
         augmentation_policy=IMPROVED_AUGMENTATION if config.strong_augmentation else None,
         copy_paste_probability=config.copy_paste_probability,
+        crop_train=config.crop_train,
+        label_overrides=Path(config.label_overrides) if config.label_overrides else None,
+        override_action=config.override_action,
     )
     sampler: torch.utils.data.Sampler[int] | None = None
     shuffle = True
+    if sampler_weights is not None and sampler_image_ids is not None:
+        aligned = dict(zip(sampler_image_ids, sampler_weights, strict=True))
+        sampler_weights = [aligned[image_id] for image_id, _ in ds.image_keys()]
+    if sampler_weights is not None:
+        sampler_weights = [weight**config.sampling_exponent for weight in sampler_weights]
     if small_image_ids is not None:
         existing = sampler_weights or [1.0] * len(ds)
         sampler_weights = [
@@ -360,6 +393,27 @@ def make_val_loader(data_root: Path, config: TrainingConfig) -> torch.utils.data
     )
 
 
+@dataclass
+class NonFiniteBudget:
+    max_total: int
+    consecutive_limit: int = 5
+    total: int = 0
+    consecutive: int = 0
+
+    def observe(self, finite: bool) -> bool:
+        if finite:
+            self.consecutive = 0
+            return True
+        self.total += 1
+        self.consecutive += 1
+        if self.consecutive >= self.consecutive_limit or self.total > self.max_total:
+            raise ValueError(
+                f"Non-finite loss budget exceeded: total={self.total}, "
+                f"consecutive={self.consecutive}"
+            )
+        return False
+
+
 def train_epoch(
     loader: torch.utils.data.DataLoader[Any],
     model: nn.Module,
@@ -371,6 +425,7 @@ def train_epoch(
     weights: ClassWeights,
     config: TrainingConfig,
     extra_weight: float = 0.0,
+    budget: NonFiniteBudget | None = None,
 ) -> dict[str, float]:
     """One training epoch over the loader (mixed precision + accumulation)."""
     model.train()
@@ -388,6 +443,7 @@ def train_epoch(
 
     totals: dict[str, float] = {}
     count = 0
+    skipped = 0
     accum = 0
     fwd_ms = 0.0
     bwd_ms = 0.0
@@ -413,9 +469,17 @@ def train_epoch(
                 deep_supervision=config.deep_supervision,
                 extra_loss=config.extra_loss,
                 extra_weight=extra_weight,
+                tversky=(config.tversky_alpha, config.tversky_beta, config.tversky_gamma),
             )
             loss = loss / float(config.grad_accum)
         t1 = time.perf_counter()
+        finite = math.isfinite(float(loss.detach()))
+        if budget is not None:
+            if not budget.observe(finite):
+                skipped += 1
+                continue
+        elif not finite:
+            raise ValueError("Non-finite training loss. Enable --skip-nonfinite to use the budget.")
         if scaler is not None:
             scaler.scale(loss).backward()
         else:
@@ -435,7 +499,12 @@ def train_epoch(
     if accum > 0:
         _step()
 
-    stats: dict[str, float] = {"n_batches": float(count)}
+    stats: dict[str, float] = {
+        "n_batches": float(count),
+        "nonfinite_batches": float(skipped),
+        "nonfinite_consecutive": float(budget.consecutive if budget else 0),
+        "amp_scale": float(scaler.get_scale()) if scaler is not None else 1.0,
+    }
     stats["total_loss"] = totals.get("total", 0.0) / max(count, 1)
     stats["main_loss"] = totals.get("main", 0.0) / max(count, 1)
     stats["aux1_loss"] = totals.get("aux1", 0.0) / max(count, 1)
@@ -532,6 +601,30 @@ def save_checkpoint(
         temporary = Path(staging) / path.name
         torch.save(payload, temporary)
         temporary.replace(path)
+
+
+def restore_training_state(
+    checkpoint: dict[str, Any],
+    model: nn.Module,
+    ema: EMA,
+    optimizer: torch.optim.Optimizer,
+    scaler: Any,
+    scheduler: WarmupCosineLR,
+    device: torch.device,
+) -> tuple[int, list[dict[str, Any]]]:
+    """Restore the optimizer-matched state and reconstruct the next epoch's LR."""
+    model.load_state_dict(checkpoint.get("training_model_state", checkpoint["model_state"]))
+    ema.load_state_dict(checkpoint["ema_state"])
+    optimizer.load_state_dict(checkpoint["optimizer_state"])
+    if scaler is not None and checkpoint.get("scaler_state") is not None:
+        scaler.load_state_dict(checkpoint["scaler_state"])
+    if checkpoint.get("rng_cpu") is not None:
+        torch.set_rng_state(checkpoint["rng_cpu"].cpu())
+    if device.type == "cuda" and checkpoint.get("rng_cuda") is not None:
+        torch.cuda.set_rng_state(checkpoint["rng_cuda"].cpu())
+    start_epoch = int(checkpoint["epoch"]) + 1
+    scheduler.step(start_epoch)
+    return start_epoch, checkpoint.get("epochs_detail", [])
 
 
 def atomic_json_write(path: Path, payload: object) -> None:
@@ -637,8 +730,19 @@ def parse_args() -> TrainingConfig:
     parser.add_argument("--flip-tta", action="store_true")
     parser.add_argument("--imagenet-normalize", action="store_true")
     parser.add_argument("--copy-paste-probability", type=float, default=0.0)
-    parser.add_argument("--extra-loss", choices=["lovasz", "boundary"])
+    parser.add_argument("--extra-loss", choices=["lovasz", "boundary", "tversky", "focal_tversky"])
     parser.add_argument("--extra-loss-weight", type=float, default=0.1)
+    parser.add_argument("--crop-train", action="store_true")
+    parser.add_argument("--sampling-exponent", type=float, default=1.0)
+    parser.add_argument("--class-weight-cap", type=float)
+    parser.add_argument("--tversky-alpha", type=float, default=0.3)
+    parser.add_argument("--tversky-beta", type=float, default=0.7)
+    parser.add_argument("--tversky-gamma", type=float, default=1.33)
+    parser.add_argument("--label-overrides")
+    parser.add_argument("--override-action", choices=["drop", "ignore_region", "replace_mask_path"])
+    parser.add_argument("--skip-nonfinite", action="store_true")
+    parser.add_argument("--nonfinite-consecutive-limit", type=int, default=5)
+    parser.add_argument("--nonfinite-fraction", type=float, default=0.005)
     args = parser.parse_args()
 
     lr_backbone = args.lr_backbone
@@ -687,6 +791,17 @@ def parse_args() -> TrainingConfig:
         copy_paste_probability=args.copy_paste_probability,
         extra_loss=args.extra_loss,
         extra_loss_weight=args.extra_loss_weight,
+        crop_train=args.crop_train,
+        sampling_exponent=args.sampling_exponent,
+        class_weight_cap=args.class_weight_cap,
+        tversky_alpha=args.tversky_alpha,
+        tversky_beta=args.tversky_beta,
+        tversky_gamma=args.tversky_gamma,
+        label_overrides=args.label_overrides,
+        override_action=args.override_action,
+        skip_nonfinite=args.skip_nonfinite,
+        nonfinite_consecutive_limit=args.nonfinite_consecutive_limit,
+        nonfinite_fraction=args.nonfinite_fraction,
     )
 
 
@@ -721,6 +836,14 @@ def run_training(config: TrainingConfig) -> None:
             weights = ClassWeights(
                 foreground=stats.foreground_weights, background=stats.background_weight
             )
+    if config.class_weight_cap is not None:
+        weights = ClassWeights(
+            {
+                label: min(value, config.class_weight_cap)
+                for label, value in weights.foreground.items()
+            },
+            weights.background,
+        )
     train_areas = instance_areas_by_image_id(data_root, config.split)
     small_threshold = area_quantile(0.25, train_areas)
     small_image_ids = None
@@ -731,7 +854,7 @@ def run_training(config: TrainingConfig) -> None:
             if any(0 < a < small_threshold for a in areas)
         }
     sampler_weights: list[float] | None
-    if config.class_sampling and config.train_limit is None:
+    if config.class_sampling and (config.train_limit is None or config.sampling_exponent != 1.0):
         sampler_weights = stats.sampling_weights
         print("class-aware sampling: enabled (train split statistic)")
     else:
@@ -746,7 +869,21 @@ def run_training(config: TrainingConfig) -> None:
         min_lr=config.min_lr,
     )
     ema = EMA(model, decay=config.ema_decay)
-    train_loader = make_train_loader(data_root, config, sampler_weights, small_image_ids)
+    train_loader = make_train_loader(
+        data_root,
+        config,
+        sampler_weights,
+        small_image_ids,
+        stats.image_ids if sampler_weights is not None else None,
+    )
+    budget = (
+        NonFiniteBudget(
+            max(1, math.floor(config.nonfinite_fraction * len(train_loader) * config.epochs)),
+            config.nonfinite_consecutive_limit,
+        )
+        if config.skip_nonfinite
+        else None
+    )
     val_loader = make_val_loader(data_root, config)
 
     n_params = sum(p.numel() for p in model.parameters())
@@ -803,6 +940,20 @@ def run_training(config: TrainingConfig) -> None:
             "copy_paste_probability",
             "extra_loss",
             "extra_loss_weight",
+            "crop_train",
+            "sampling_exponent",
+            "class_weight_cap",
+            "tversky_alpha",
+            "tversky_beta",
+            "tversky_gamma",
+            "label_overrides",
+            "override_action",
+            "skip_nonfinite",
+            "nonfinite_consecutive_limit",
+            "nonfinite_fraction",
+            "freeze_encoder_bn",
+            "warmup_epochs",
+            "min_lr",
         ):
             if key in checkpoint_config and checkpoint_config[key] != getattr(config, key):
                 raise ValueError(f"Resume requires the original {key}")
@@ -815,19 +966,18 @@ def run_training(config: TrainingConfig) -> None:
                 "Use the same total epoch count when resuming."
             )
 
-        model.load_state_dict(checkpoint.get("training_model_state", checkpoint["model_state"]))
-        ema.load_state_dict(checkpoint["ema_state"])
-        optimizer.load_state_dict(checkpoint["optimizer_state"])
-
-        if scaler is not None and checkpoint.get("scaler_state") is not None:
-            scaler.load_state_dict(checkpoint["scaler_state"])
-
-        epochs_detail = checkpoint.get("epochs_detail", [])
-        if checkpoint.get("rng_cpu") is not None:
-            torch.set_rng_state(checkpoint["rng_cpu"].cpu())
-        if use_cuda and checkpoint.get("rng_cuda") is not None:
-            torch.cuda.set_rng_state(checkpoint["rng_cuda"].cpu())
-        start_epoch = int(checkpoint["epoch"]) + 1
+        start_epoch, epochs_detail = restore_training_state(
+            checkpoint,
+            model,
+            ema,
+            optimizer,
+            scaler,
+            scheduler,
+            device,
+        )
+        if budget is not None and epochs_detail:
+            budget.total = sum(int(e["train"].get("nonfinite_batches", 0)) for e in epochs_detail)
+            budget.consecutive = int(epochs_detail[-1]["train"].get("nonfinite_consecutive", 0))
         best_miou = float(checkpoint.get("best_val_fg_miou", -1.0))
         best_epoch = int(checkpoint.get("best_epoch", checkpoint["epoch"]))
         epochs_since_improvement = int(checkpoint.get("epochs_since_improvement", 0))
@@ -864,10 +1014,9 @@ def run_training(config: TrainingConfig) -> None:
             weights,
             config,
             weight if config.extra_loss is not None else 0.0,
+            budget,
         )
 
-        if not math.isfinite(tr["total_loss"]):
-            raise ValueError(f"Non-finite training loss at epoch {epoch}")
         if config.use_ema:
             ema.apply_shadow(model)
         val = evaluate(val_loader, model, device, num_classes, config.flip_tta)
@@ -930,7 +1079,9 @@ def run_training(config: TrainingConfig) -> None:
             f"epoch {epoch:02d} lr={lr_now[0]:.2e}/{lr_now[-1]:.2e} "
             f"train_loss={tr['total_loss']:.4f} val_fgIoU={val['foreground_miou']:.4f} "
             f"val_fgDice={val['foreground_mdice']:.4f} acc={val['pixel_accuracy']:.4f} "
-            f"[{elapsed:.1f}s]"
+            f"skipped={int(tr['nonfinite_batches'])} amp_scale={tr['amp_scale']:.0f} "
+            f"[{elapsed:.1f}s]",
+            flush=True,
         )
 
         if epochs_since_improvement >= config.patience:
@@ -950,6 +1101,7 @@ def run_training(config: TrainingConfig) -> None:
         SmallDamageSlice(small_threshold),
         instance_areas_by_image_id(data_root, "val2017"),
         config.flip_tta,
+        size_metrics=SizeMetrics(small_threshold, area_quantile(0.75, train_areas)),
     )
     peak_vram_mb = float(torch.cuda.max_memory_allocated()) / 1e6 if use_cuda else 0.0
     record: dict[str, Any] = {
@@ -957,7 +1109,10 @@ def run_training(config: TrainingConfig) -> None:
         "config": asdict(config),
         "dataset": "CarDD-COCO official splits",
         "dataset_version": dataset_name,
-        "dataset_manifest_sha256": dataset_manifest_hash(data_root),
+        "dataset_manifest_sha256": dataset_manifest_hash(
+            data_root, splits=("train2017", "val2017")
+        ),
+        "dataset_provenance_splits": ["train2017", "val2017"],
         "validation_best": best_val,
         "best_val_foreground_mdice": best_val["mean_dice"],
         "best_val_per_class": best_val["per_class"],
@@ -968,6 +1123,15 @@ def run_training(config: TrainingConfig) -> None:
         },
         "ema": config.use_ema,
         "peak_reserved_mb": peak_reserved_mb,
+        "sampling_mode": (
+            "weighted_with_replacement"
+            if sampler_weights is not None or small_image_ids
+            else "shuffle_without_replacement"
+        ),
+        "nonfinite_batches": sum(
+            int(e["train"].get("nonfinite_batches", 0)) for e in epochs_detail
+        ),
+        "amp_scale": float(scaler.get_scale()) if scaler is not None else 1.0,
         "copy_paste_augmentation": {
             "probability": config.copy_paste_probability,
             "classes": COPY_PASTE_CLASSES,

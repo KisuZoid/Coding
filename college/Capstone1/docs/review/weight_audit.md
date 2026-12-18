@@ -11,3 +11,9 @@
 The two torchvision backbones matched their pretrained ResNet34 ImageNet channel constants under the opt-in normalization path. MiT-B1 loaded all source keys strictly and used the mean and standard deviation from the pinned NVIDIA processor. Preserving raw RGB input for the historical ResNet34 comparison reproduced its original contract.
 
 Each of the five verified legacy archives stores an EMA shadow whose trained tensors differ from model_state. Rebuilding the evaluated weight state from that shadow, while retaining the checkpoint buffers, reproduced every reported best validation foreground mIoU within 0.00005. The archived raw model path is documented separately in the local accuracy report. New trainer checkpoints use the evaluated weight state at save time.
+
+## 2026-12-16 encoder audit and factorial plan
+
+Capstone1 trained the ResNet34 U-Net and hybrid with batch four and froze encoder BatchNorm: the trainer calls `eval()` on its encoder BN modules each batch after setting the model to training mode. Decoder BN follows training mode. The dataset converted RGB bytes to floats in [0, 1]. The historical ResNet34 and hybrid encoder normalization flag was false, so neither applied ImageNet channel mean and standard deviation. Their backbones share the same ResNet34 encoder. SegFormer-B1 uses the pinned MiT processor normalization and an encoder built with LayerNorm.
+
+At seed 42 run the two-by-two for baseline and hybrid on identical CarDD splits, sampling, optimizer and batch four. The cells are raw/frozen (the control), ImageNet/frozen, raw/train and ImageNet/train. Report each cell against its architecture control with paired validation counts and state whether an interaction is visible. Training-mode BN is evaluated at batch four to hold the batch composition constant. [Training loop](../../ml/training/train.py) · [Encoder normalization](../../ml/models/resnet34_unet.py)

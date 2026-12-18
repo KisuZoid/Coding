@@ -12,48 +12,9 @@ from ml.evaluation.accuracy_followup import AREAS, BIASES, THRESHOLDS
 from ml.evaluation.accuracy_study import OUTPUT, RUNS
 from ml.evaluation.calibration import summarize_calibration
 from ml.evaluation.capstone1_checkpoints import CHECKPOINTS, DEFAULT, ENSEMBLES
-
-REPS = 1000
-FOLD_SEED = 2024
-
-
-def foreground_iou(confusion: np.ndarray) -> np.ndarray:
-    tp = np.diagonal(confusion, axis1=-1, axis2=-2)
-    union = confusion.sum(-1) + confusion.sum(-2) - tp
-    return np.asarray((tp[..., 1:] / union[..., 1:].clip(min=1)).mean(-1))
-
-
-def paired(candidate: np.ndarray, baseline: np.ndarray, seed: int) -> dict[str, Any]:
-    n = len(candidate)
-    rng = np.random.default_rng(seed)
-    counts = rng.multinomial(n, np.full(n, 1 / n), size=REPS)
-    indices = (REPS, 7, 7)
-    x = foreground_iou((counts @ candidate.reshape(n, 49)).reshape(indices))
-    y = foreground_iou((counts @ baseline.reshape(n, 49)).reshape(indices))
-    iou_candidate = float(foreground_iou(candidate.sum(0)))
-    iou_base = float(foreground_iou(baseline.sum(0)))
-    return {
-        "candidate_miou": iou_candidate,
-        "reference_miou": iou_base,
-        "delta": iou_candidate - iou_base,
-        "ci95": np.percentile(x - y, (2.5, 97.5)).tolist(),
-    }
-
-
-def ece_paired(candidate: np.ndarray, baseline: np.ndarray, seed: int) -> dict[str, Any]:
-    n = len(candidate)
-    weights = np.random.default_rng(seed).multinomial(n, np.full(n, 1 / n), size=REPS)
-
-    def ece(values: np.ndarray) -> np.ndarray:
-        count = values[..., 0, :].sum(-1)
-        return np.asarray(np.abs(values[..., 1, :] - values[..., 2, :]).sum(-1) / count.clip(min=1))
-
-    left = (weights @ candidate.reshape(n, -1)).reshape(REPS, 3, -1)
-    right = (weights @ baseline.reshape(n, -1)).reshape(REPS, 3, -1)
-    return {
-        "delta": float(ece(candidate.sum(0)) - ece(baseline.sum(0))),
-        "ci95": np.percentile(ece(left) - ece(right), (2.5, 97.5)).tolist(),
-    }
+from ml.evaluation.paired import FOLD_SEED, REPS, foreground_iou, grade
+from ml.evaluation.paired import ece_paired as ece_paired
+from ml.evaluation.paired import paired as paired
 
 
 def adjust(base: np.ndarray, removed: np.ndarray, choices: list[int]) -> np.ndarray:
@@ -73,14 +34,6 @@ def choose_suppression(base: np.ndarray, removed: np.ndarray, noptions: int) -> 
     return chosen
 
 
-def grade(folds: list[dict[str, Any]], overall: dict[str, Any]) -> str:
-    if all(f["delta"] >= 0.005 and f["ci95"][0] > 0 for f in folds):
-        return "ADOPT"
-    if overall["delta"] <= -0.005 and overall["ci95"][1] < 0:
-        return "HARMFUL"
-    return "NOISE"
-
-
 def run_metrics(arrays: dict[str, np.ndarray]) -> dict[str, Any]:
     cm, small = arrays["cm"].sum(0), arrays["sm"].sum(0)
     diag = cm.diagonal()
@@ -90,6 +43,9 @@ def run_metrics(arrays: dict[str, np.ndarray]) -> dict[str, Any]:
         "mdice": float((2 * diag[1:] / total[1:].clip(min=1)).mean()),
         "pixel_accuracy": float(diag.sum() / cm.sum()),
         "per_class_iou": (diag[1:] / (total - diag)[1:].clip(min=1)).tolist(),
+        "per_class_precision": (diag[1:] / cm.sum(0)[1:].clip(min=1)).tolist(),
+        "per_class_recall": (diag[1:] / cm.sum(1)[1:].clip(min=1)).tolist(),
+        "per_class_f_score": (2 * diag[1:] / total[1:].clip(min=1)).tolist(),
         "small_miou": float(foreground_iou(small)),
         "confusion": cm.tolist(),
         "calibration": summarize_calibration(arrays["bins"], arrays["cm"]),
